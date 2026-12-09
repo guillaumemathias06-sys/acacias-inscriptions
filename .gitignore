@@ -1,0 +1,7 @@
+node_modules
+.next
+.env
+*.dump
+backups
+next-env.d.ts
+tsconfig.tsbuildinfo

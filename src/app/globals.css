@@ -1,0 +1,62 @@
+@import "@fontsource-variable/bricolage-grotesque/index.css";
+@import "@fontsource/instrument-sans/400.css";
+@import "@fontsource/instrument-sans/500.css";
+@import "@fontsource/instrument-sans/600.css";
+@import "@fontsource/instrument-sans/700.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --club-blue: #2A5BE6;
+  --club-blue-deep: #1C3FB0;
+  --club-blue-end: #2F66EA;
+  --club-ink: #0B1B3F;
+  --club-muted: #4A5B7F;
+  --club-background: #F4F8FF;
+  --club-surface: #FFFFFF;
+  --club-surface-secondary: #E6EEFF;
+  --club-sky: #BFD6FF;
+  --club-ice: #EEF3FF;
+  --font-heading: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', Arial, sans-serif;
+  --font-body: 'Instrument Sans', Arial, sans-serif;
+  --danger: #B42318;
+  --success: #116B3A;
+  --warning: #8A4B00;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--club-background); color: var(--club-ink); font-family: var(--font-body); }
+h1, h2, h3, .font-heading { font-family: var(--font-heading); letter-spacing: -0.01em; }
+
+:focus-visible { outline: 3px solid var(--club-blue-deep); outline-offset: 2px; border-radius: 6px; }
+
+@layer components {
+  .card { @apply bg-club-surface rounded-2xl shadow-[0_1px_2px_rgba(11,27,63,.06),0_8px_24px_rgba(11,27,63,.06)] p-5 sm:p-6; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 min-h-[44px] font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-club-blue text-white hover:bg-club-deep; }
+  .btn-secondary { @apply btn bg-club-surface2 text-club-deep hover:bg-club-sky; }
+  .btn-danger { @apply btn bg-white text-[color:var(--danger)] border border-[color:var(--danger)] hover:bg-red-50; }
+  .btn-sm { @apply min-h-[36px] px-4 text-sm; }
+  .label { @apply block text-sm font-semibold mb-1; }
+  .hint { @apply text-sm text-club-muted; }
+  .input { @apply w-full rounded-xl border border-[#8B9AC0] bg-white px-3 min-h-[44px] text-base text-club-ink placeholder:text-[#5E6E92]; }
+  .input[aria-invalid="true"] { @apply border-2 border-[color:var(--danger)]; }
+  textarea.input { @apply py-2; }
+  .error-text { @apply text-sm font-semibold text-[color:var(--danger)] mt-1; }
+  .chip { @apply inline-flex items-center rounded-full bg-club-ice px-3 py-1 text-sm font-medium text-club-deep; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold border; }
+  .table { @apply w-full text-sm; }
+  .table th { @apply text-left font-semibold text-club-muted px-3 py-2 border-b border-club-surface2 whitespace-nowrap; }
+  .table td { @apply px-3 py-2 border-b border-club-ice align-top; }
+  .price { @apply font-heading font-bold text-2xl text-club-ink; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media print {
+  header, footer, .no-print { display: none !important; }
+  body { background: white; }
+  .card { box-shadow: none; padding: 0; }
+}
