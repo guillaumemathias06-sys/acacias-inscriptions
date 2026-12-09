@@ -87,7 +87,8 @@ export async function publicationIssues(tx: DbOrTx, offerId: string): Promise<st
   if (variants.length === 0) issues.push("Aucune variante tarifaire active.");
   for (const v of variants) if (v.price?.amountCents == null) issues.push(`Prix à renseigner : ${v.label}.`);
   const groups = await tx.select().from(schema.groups).where(eq(schema.groups.offerId, offerId));
-  if (groups.length === 0) issues.push("Aucun groupe / créneau configuré.");
+  // Demande de placement : les groupes sont créés par la direction sportive au moment du placement.
+  if (groups.length === 0 && offer.placementMode === "DIRECT") issues.push("Aucun groupe / créneau configuré.");
   for (const g of groups) if (g.capacityMax === null) issues.push(`Capacité maximale à renseigner : ${g.name}.`);
   if (groups.length) {
     const avail = await groupAvailability(tx, groups.map((g) => g.id));

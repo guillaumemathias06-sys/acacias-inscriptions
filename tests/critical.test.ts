@@ -362,3 +362,14 @@ describe("Placement, liste d'attente, annulation", () => {
     expect(st.due).toBe(12000);
   });
 });
+
+describe("Publication", () => {
+  it("une école en demande de placement est publiable sans groupe ; en inscription directe, non", async () => {
+    const f = await makeSchoolOffer();
+    await db.update(schema.offers).set({ placementMode: "REQUEST" }).where(eq(schema.offers.id, f.offer.id));
+    await db.delete(schema.groupVariants); await db.delete(schema.activitySessions); await db.delete(schema.groups);
+    expect(await db.transaction((tx) => publicationIssues(tx, f.offer.id))).toEqual([]);
+    await db.update(schema.offers).set({ placementMode: "DIRECT" }).where(eq(schema.offers.id, f.offer.id));
+    expect((await db.transaction((tx) => publicationIssues(tx, f.offer.id))).join(" ")).toMatch(/Aucun groupe/);
+  });
+});
