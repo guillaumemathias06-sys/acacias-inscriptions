@@ -25,7 +25,7 @@ function layout(title: string, paragraphs: string[], cta?: { label: string; url:
 export type EmailTemplate =
   | "login_link" | "request_received" | "placement_proposed" | "registration_confirmed" | "schedule"
   | "receipt" | "installment_reminder" | "payment_failed" | "spot_available" | "cancellation"
-  | "interest_ack" | "staff_alert";
+  | "interest_ack" | "staff_alert" | "offline_reserved";
 
 export function renderEmail(template: EmailTemplate, d: Record<string, string>) {
   switch (template) {
@@ -51,6 +51,8 @@ export function renderEmail(template: EmailTemplate, d: Record<string, string>) 
       return { subject: `Inscription annulée — ${d.reference}`, ...layout("Annulation enregistrée", [`L'inscription ${d.reference} (${d.participant}) est annulée.`, d.extra ?? "Un éventuel remboursement est traité selon les conditions de l'offre."]) };
     case "interest_ack":
       return { subject: `Demande d'information — ${d.offer}`, ...layout("Merci pour votre intérêt", [`Nous vous informerons dès que les dates et tarifs de « ${d.offer} » seront disponibles. Aucune réservation n'est enregistrée.`]) };
+    case "offline_reserved":
+      return { subject: `Place réservée — ${d.offer}`, ...layout("Votre place est réservée", [`Participant : ${d.participant}\nOffre : ${d.offer}\nRéférence : ${d.reference}\nMontant : ${d.total}`, d.instructions, `La place est réservée jusqu'au ${d.expires}. Sans règlement à cette date, elle pourra être libérée.`], { label: "Voir mon dossier", url: d.url }) };
     case "staff_alert":
       return { subject: `[Les Acacias] ${d.title}`, ...layout(d.title, [d.body], d.url ? { label: "Ouvrir", url: d.url } : undefined) };
   }

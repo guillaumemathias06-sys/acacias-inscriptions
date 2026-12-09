@@ -10,7 +10,7 @@ import { formatDate, todayParis } from "@/lib/dates";
 import { HttpError } from "@/lib/errors";
 import { formatEuros } from "@/lib/money";
 import { computeQuote, type Quote } from "@/lib/pricing";
-import { joinWaitlist, startCheckout } from "@/lib/registration";
+import { joinWaitlist, reserveForOfflinePayment, startCheckout } from "@/lib/registration";
 import { MANDATE_TEXT } from "@/lib/payments/ledger";
 import { config } from "@/lib/env";
 
@@ -36,6 +36,21 @@ async function checkoutAction(formData: FormData) {
     throw e;
   }
   redirect(url);
+}
+
+async function offlineAction(formData: FormData) {
+  "use server";
+  const id = String(formData.get("registrationId"));
+  const reg = await registrationForViewer(await getSession(), id);
+  if (!reg) redirect("/espace");
+  let full = false;
+  try {
+    full = (await reserveForOfflinePayment(id)).full;
+  } catch (e) {
+    if (e instanceof HttpError) redirect(`/inscription/${id}/paiement?erreur=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
+  redirect(full ? `/inscription/${id}/paiement?complet=1` : `/espace/inscriptions/${id}?reserve=1`);
 }
 
 async function waitlistAction(formData: FormData) {
@@ -114,7 +129,16 @@ export default async function PaymentPage({ params, searchParams }: { params: Pr
         <p className="hint mt-2">Montants TTC le cas échéant ; régime fiscal et frais éventuels selon les conditions validées par le club.</p>
       </div>
 
-      {single && !linkExpired && !sp.complet && (
+      {single && !linkExpired && !sp.complet && config.paymentProvider === "none" && (
+        <form action={offlineAction} className="card space-y-4">
+          <input type="hidden" name="registrationId" value={reg.id} />
+          <h2 className="font-heading text-xl font-bold">Règlement</h2>
+          <p>{config.offlinePaymentInstructions}</p>
+          <p className="hint">Votre place est réservée {config.offlinePaymentDays} jours à partir de maintenant. Montant à régler : <strong>{formatEuros(single.totalCents)}</strong>.</p>
+          <button className="btn-primary w-full sm:w-auto">Réserver ma place</button>
+        </form>
+      )}
+      {single && !linkExpired && !sp.complet && config.paymentProvider !== "none" && (
         <form action={checkoutAction} className="card space-y-4">
           <input type="hidden" name="registrationId" value={reg.id} />
           <fieldset className="space-y-3">

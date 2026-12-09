@@ -10,7 +10,7 @@ export type FormOffer = {
   variants: { id: string; label: string; format: string | null; unit: string; priceCents: number | null; note: string | null; components: Comp[] }[];
   groups: { id: string; name: string; sport: string | null; level: string | null; schedule: string; location: string | null; periodLabel: string | null; remaining: number | null; variantIds: string[];
     firstDate: string | null; lastDate: string | null; sessionCount: number; days: { date: string; remaining: number | null }[] }[];
-  options: { code: string; label: string; unit: string; priceCents: number | null; dayPriceCents: number | null; eligibleForDay: boolean }[];
+  options: { code: string; label: string; unit: string; priceCents: number | null; dayPriceCents: number | null; eligibleForDay: boolean; variantIds?: string[] }[];
   licenceRates: { label: string; minAge: number | null; maxAge: number | null; amountCents: number | null }[];
   termsText: string | null; cancellationPolicy: string | null;
 };
@@ -213,7 +213,7 @@ export function RegistrationForm({ offer, prefill, source, staffMode = false }: 
             <div className="grid gap-2">
               {offer.variants.map((v) => (
                 <label key={v.id} className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer ${variantId === v.id ? "border-club-blue bg-club-ice" : "border-club-surface2"}`}>
-                  <input type="radio" name="variant" className="mt-1 h-5 w-5" checked={variantId === v.id} onChange={() => { setVariantId(v.id); setGroupIds([]); setDates([]); }} {...err("variant")} />
+                  <input type="radio" name="variant" className="mt-1 h-5 w-5" checked={variantId === v.id} onChange={() => { setVariantId(v.id); setGroupIds([]); setDates([]); setOptionCodes([]); }} {...err("variant")} />
                   <span className="flex-1"><span className="font-semibold">{v.label}</span>{v.format && <span className="block hint">{v.format}</span>}{v.note && <span className="block hint">{v.note}</span>}</span>
                   <span className="font-heading font-bold whitespace-nowrap">{euros(v.priceCents)}</span>
                 </label>
@@ -384,10 +384,10 @@ export function RegistrationForm({ offer, prefill, source, staffMode = false }: 
             </fieldset>
           )}
 
-          {offer.options.length > 0 && (
+          {offer.options.some((o) => !o.variantIds?.length || o.variantIds.includes(variantId)) && (
             <fieldset className="space-y-2">
               <legend className="label">Options</legend>
-              {offer.options.map((o) => {
+              {offer.options.filter((o) => !o.variantIds?.length || o.variantIds.includes(variantId)).map((o) => {
                 const unavailable = isDay && (!o.eligibleForDay || o.dayPriceCents === null);
                 return (
                   <label key={o.code} className={`flex items-center gap-3 min-h-[44px] ${unavailable ? "opacity-60" : ""}`}>

@@ -235,6 +235,8 @@ export const offerOptions = pgTable("offer_options", {
   // Tarif journalier explicite : jamais déduit par prorata d'un prix hebdomadaire
   dayPriceCents: integer("day_price_cents"),
   eligibleForDay: boolean("eligible_for_day").notNull().default(false),
+  // Formules concernées (vide = toutes). Ex. repas 3 jours réservé aux semaines de Noël.
+  variantIds: text("variant_ids").array().notNull().default(sql`'{}'::text[]`),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

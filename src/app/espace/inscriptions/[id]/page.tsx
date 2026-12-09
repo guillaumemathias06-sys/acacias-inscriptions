@@ -57,9 +57,10 @@ export default async function RegistrationDetail({ params, searchParams }: { par
         <h1 className="font-heading text-3xl font-bold">{offer.title}</h1>
         <div className="flex gap-2"><StatusBadge status={reg.status} /><StatusBadge status={reg.financialStatus} /></div>
       </div>
+      {sp.reserve && <Notice tone="success" title="Place réservée">Un email récapitulatif vous a été envoyé. L&apos;inscription sera confirmée à réception du règlement au club.</Notice>}
       {sp.attente && <Notice tone="info" title="Vous êtes sur liste d'attente">Aucun paiement n&apos;est demandé. Si une place se libère, un lien vous sera envoyé avec un délai pour valider.</Notice>}
       {sp.annulation === "ok" && <Notice tone="success" title="Demande d'annulation transmise">Le club la traitera selon la politique d&apos;annulation de l&apos;offre.</Notice>}
-      {reg.status === "PENDING_PAYMENT" && (
+      {reg.status === "PENDING_PAYMENT" && !(reg.snapshot as { offline?: boolean } | null)?.offline && (
         <Notice tone="warning" title="Paiement en attente">
           <Link href={`/inscription/${reg.id}/paiement`} className="btn-primary btn-sm mt-2">Reprendre le paiement</Link>
           {reg.holdExpiresAt && reg.holdExpiresAt > new Date() && <span className="block hint mt-1">Place réservée jusqu&apos;au {formatInstant(reg.holdExpiresAt)}.</span>}

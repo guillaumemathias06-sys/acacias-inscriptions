@@ -25,7 +25,7 @@ export default async function StaffRegistration({ searchParams }: { searchParams
     levels: offer.levels, ageReferenceDate: offer.ageReferenceDate ?? season?.ageReferenceDate ?? null,
     variants: variants.map((v) => ({ id: v.id, label: v.label, format: v.format, unit: v.unit, priceCents: v.price?.amountCents ?? null, note: v.displayPriceNote, components: v.components.length ? v.components : [{ sport: "TENNIS", label: v.label }] })),
     groups: groups.map((g) => ({ id: g.id, name: g.name, sport: g.sport, level: g.level, schedule: g.schedule, location: g.location, periodLabel: g.periodLabel, remaining: g.remaining, variantIds: g.variantIds, firstDate: g.firstDate, lastDate: g.lastDate, sessionCount: g.sessionCount, days: g.days })),
-    options: options.map((o) => ({ code: o.code, label: o.label, unit: o.unit, priceCents: o.priceCents, dayPriceCents: o.dayPriceCents, eligibleForDay: o.eligibleForDay })),
+    options: options.map((o) => ({ code: o.code, label: o.label, unit: o.unit, priceCents: o.priceCents, dayPriceCents: o.dayPriceCents, eligibleForDay: o.eligibleForDay, variantIds: o.variantIds })),
     licenceRates: rates.filter((r) => r.sport === offer.licenceSport && r.validated).map((r) => ({ label: r.label, minAge: r.minAge, maxAge: r.maxAge, amountCents: r.amountCents })),
     termsText: offer.termsText, cancellationPolicy: offer.cancellationPolicy,
   };

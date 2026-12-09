@@ -429,3 +429,55 @@ export async function sendPaymentLink(registrationId: string, actorId: string) {
     return url;
   });
 }
+
+
+/**
+ * Paiement en ligne non activé : la famille réserve sa place et règle au club.
+ * Commande figée (provider « manual »), place réservée OFFLINE_PAYMENT_DAYS jours ;
+ * l'encaissement manuel enregistré par le club confirme l'inscription.
+ */
+export async function reserveForOfflinePayment(registrationId: string, actorId: string | null = null) {
+  const until = new Date(Date.now() + config.offlinePaymentDays * 86400_000);
+  return db.transaction(async (tx) => {
+    const [reg] = await tx.select().from(schema.registrations).where(eq(schema.registrations.id, registrationId)).for("update");
+    if (!reg) throw new HttpError(404, "Inscription introuvable.");
+    if (!["DRAFT", "PENDING_PAYMENT"].includes(reg.status)) throw new HttpError(409, "Cette inscription n'attend pas de paiement.", "NOT_PAYABLE");
+    if (reg.paymentLinkExpiresAt && reg.paymentLinkExpiresAt < new Date()) throw new HttpError(410, "Le lien a expiré. Contactez le club.", "LINK_EXPIRED");
+    const [offer] = await tx.select().from(schema.offers).where(eq(schema.offers.id, reg.offerId));
+    const [variant] = await tx.select().from(schema.offerVariants).where(eq(schema.offerVariants.id, reg.variantId));
+    const [participant] = await tx.select().from(schema.participants).where(eq(schema.participants.id, reg.participantId));
+    const [lic] = await tx.select().from(schema.licenceRecords).where(eq(schema.licenceRecords.registrationId, reg.id));
+    const quote = await computeQuote(tx, { offer, variant, birthDate: participant.birthDate, dayCount: reg.selectedDates.length, optionCodes: reg.optionCodes,
+      licenceDeclaration: lic?.declaration ?? null, licenceWanted: (lic?.feeCents ?? 0) > 0, paymentMode: "SINGLE" });
+    const [wl] = await tx.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.registrationId, reg.id));
+    const hold = wl?.status === "OFFERED" && wl.offerExpiresAt && wl.offerExpiresAt < until ? wl.offerExpiresAt : until;
+    const seat = await reserveSeats(tx, reg, "HOLD", hold);
+    if (!seat.ok) {
+      if (seat.reason === "FULL") return { full: true as const };
+      throw new HttpError(409, seat.detail ?? "Aucune séance programmée pour ce groupe.", seat.reason);
+    }
+    await cancelOpenOrders(tx, reg.id);
+    const [order] = await tx.insert(schema.orders).values({
+      number: await formatted(tx, "CMD", new Date().getFullYear()), registrationId: reg.id, householdId: reg.householdId,
+      totalCents: quote.totalCents, paymentMode: "SINGLE", status: "open", provider: "manual", checkoutExpiresAt: hold,
+    }).returning();
+    await tx.insert(schema.orderItems).values(quote.items.map((i) => ({ orderId: order.id, ...i })));
+    const contact = await registrationContact(tx, reg.id);
+    await tx.update(schema.registrations).set({
+      status: "PENDING_PAYMENT", totalCents: quote.totalCents, holdExpiresAt: hold,
+      snapshot: { quote, participantName: contact.participantName, offerTitle: offer.title, contactEmail: contact.email,
+        offer: { id: offer.id, title: offer.title, kind: offer.kind, termsText: offer.termsText, cancellationPolicy: offer.cancellationPolicy },
+        variant: { id: variant.id, label: variant.label, unit: variant.unit }, frozenAt: new Date().toISOString(), offline: true },
+    }).where(eq(schema.registrations.id, reg.id));
+    if (lic && quote.licence.feeCents !== lic.feeCents) await tx.update(schema.licenceRecords).set({ feeCents: quote.licence.feeCents }).where(eq(schema.licenceRecords.id, lic.id));
+    await queueEmail(tx, { to: contact.email, template: "offline_reserved", registrationId: reg.id, dedupeKey: `offline:${order.id}`,
+      data: { participant: contact.participantName, offer: offer.title, reference: reg.reference, total: (quote.totalCents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" }),
+        instructions: config.offlinePaymentInstructions, expires: formatInstant(hold), url: `${config.appUrl}/espace/inscriptions/${reg.id}` } });
+    if (config.clubContactEmail) {
+      await queueEmail(tx, { to: config.clubContactEmail, template: "staff_alert", dedupeKey: `offline-staff:${order.id}`,
+        data: { title: `Nouvelle réservation à régler au club — ${reg.reference}`, body: `${contact.participantName} — ${offer.title} — ${variant.label}`, url: `${config.appUrl}/admin/inscriptions/${reg.id}` } });
+    }
+    if (actorId) await audit(tx, { actorId, action: "order.manual_prepare", entity: "registration", entityId: reg.id, after: { total: quote.totalCents } });
+    return { full: false as const, orderId: order.id };
+  });
+}

@@ -1,0 +1,1 @@
+ALTER TABLE "offer_options" ADD COLUMN "variant_ids" text[] DEFAULT '{}'::text[] NOT NULL;

@@ -83,8 +83,8 @@ export async function computeQuote(
   if (input.optionCodes.length) {
     const opts = await tx.select().from(schema.offerOptions).where(and(eq(schema.offerOptions.offerId, offer.id), eq(schema.offerOptions.active, true)));
     for (const code of new Set(input.optionCodes)) {
-      const o = opts.find((x) => x.code === code);
-      if (!o) throw new HttpError(422, `Option indisponible : ${code}`);
+      const o = opts.find((x) => x.code === code && (x.variantIds.length === 0 || x.variantIds.includes(variant.id)));
+      if (!o) throw new HttpError(422, `Option indisponible pour cette formule : ${code}`);
       if (isDay) {
         if (!o.eligibleForDay || o.dayPriceCents === null) throw new HttpError(422, `L'option « ${o.label} » n'est pas proposée à la journée.`);
         items.push({ category: "OPTION", label: o.label + " (par jour)", unitCents: o.dayPriceCents, quantity: qty, amountCents: o.dayPriceCents * qty });

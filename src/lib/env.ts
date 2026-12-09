@@ -19,6 +19,8 @@ export const config = {
   clubContactEmail: process.env.CLUB_CONTACT_EMAIL ?? "",
   holdMinutes: Math.max(30, num("HOLD_MINUTES", 35)), // Stripe Checkout impose ≥ 30 min
   paymentLinkDays: num("PAYMENT_LINK_DAYS", 7),
+  offlinePaymentDays: num("OFFLINE_PAYMENT_DAYS", 7), // place réservée en attendant un règlement au club
+  offlinePaymentInstructions: process.env.OFFLINE_PAYMENT_INSTRUCTIONS ?? "Règlement à l'accueil du club (chèque, espèces) ou par virement. La place est confirmée à réception du paiement.",
   waitlistOfferHours: num("WAITLIST_OFFER_HOURS", 48),
   overdueGraceDays: num("OVERDUE_GRACE_DAYS", 3),
   maxInstallmentAttempts: num("MAX_INSTALLMENT_ATTEMPTS", 3),

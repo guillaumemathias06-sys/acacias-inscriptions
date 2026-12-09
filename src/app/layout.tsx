@@ -12,14 +12,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#2A5BE6" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const testMode = config.paymentProvider !== "stripe" || config.stripeSecretKey.startsWith("sk_test");
+  const testMode = config.paymentProvider === "simulation" || (config.paymentProvider === "stripe" && config.stripeSecretKey.startsWith("sk_test"));
   return (
     <html lang="fr">
       <body className="min-h-screen flex flex-col">
         <a href="#contenu" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 btn-primary">Aller au contenu</a>
         {testMode && (
           <div className="bg-[#FFF5E6] text-[color:var(--warning)] text-center text-sm font-semibold px-3 py-1.5 border-b border-[#F2C27A]" role="note">
-            Version de test — aucun encaissement réel{config.paymentProvider === "simulation" ? " (paiements simulés)" : config.paymentProvider === "none" ? " (paiement non configuré)" : ""}.
+            Version de test — aucun encaissement réel{config.paymentProvider === "simulation" ? " (paiements simulés)" : ""}.
           </div>
         )}
         <header className="bg-white/90 backdrop-blur border-b border-club-surface2">

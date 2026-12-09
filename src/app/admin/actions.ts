@@ -359,24 +359,11 @@ export async function manualPaymentAction(fd: FormData) {
 export async function prepareManualOrder(fd: FormData) {
   const ctx = await requireStaff(["ADMIN", "REGISTRAR"]);
   const id = s(fd, "registrationId");
-  await guard(regPath(id), () => db.transaction(async (tx) => {
-    const [reg] = await tx.select().from(schema.registrations).where(eq(schema.registrations.id, id)).for("update");
-    const { computeQuote } = await import("@/lib/pricing");
-    const [offer] = await tx.select().from(schema.offers).where(eq(schema.offers.id, reg.offerId));
-    const [variant] = await tx.select().from(schema.offerVariants).where(eq(schema.offerVariants.id, reg.variantId));
-    const [p] = await tx.select().from(schema.participants).where(eq(schema.participants.id, reg.participantId));
-    const [lic] = await tx.select().from(schema.licenceRecords).where(eq(schema.licenceRecords.registrationId, id));
-    const quote = await computeQuote(tx, { offer, variant, birthDate: p.birthDate, dayCount: reg.selectedDates.length, optionCodes: reg.optionCodes,
-      licenceDeclaration: lic?.declaration ?? null, licenceWanted: (lic?.feeCents ?? 0) > 0, paymentMode: "SINGLE" });
-    const res = await reserveSeats(tx, reg, "HOLD", new Date(Date.now() + 7 * 86400_000));
-    if (!res.ok) throw new HttpError(409, res.reason === "FULL" ? "Groupe complet." : res.detail ?? "Places indisponibles.");
-    const [order] = await tx.insert(schema.orders).values({ number: await formatted(tx, "CMD", new Date().getFullYear()), registrationId: id, householdId: reg.householdId,
-      totalCents: quote.totalCents, paymentMode: "SINGLE", status: "open", provider: "manual", checkoutExpiresAt: new Date(Date.now() + 7 * 86400_000) }).returning();
-    await tx.insert(schema.orderItems).values(quote.items.map((i) => ({ orderId: order.id, ...i })));
-    await tx.update(schema.registrations).set({ status: "PENDING_PAYMENT", totalCents: quote.totalCents, snapshot: { quote, frozenAt: new Date().toISOString(), manual: true }, holdExpiresAt: order.checkoutExpiresAt })
-      .where(eq(schema.registrations.id, id));
-    await audit(tx, { actorId: ctx.user.id, action: "order.manual_prepare", entity: "registration", entityId: id, after: { total: quote.totalCents } });
-  }), "Commande préparée (place réservée 7 jours) : enregistrez l'encaissement.");
+  const { reserveForOfflinePayment } = await import("@/lib/registration");
+  await guard(regPath(id), async () => {
+    const r = await reserveForOfflinePayment(id, ctx.user.id);
+    if (r.full) throw new HttpError(409, "Groupe complet.");
+  }, "Commande préparée (place réservée) : enregistrez l'encaissement à réception.");
 }
 
 export async function refundAction(fd: FormData) {

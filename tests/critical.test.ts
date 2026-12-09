@@ -373,3 +373,22 @@ describe("Publication", () => {
     expect((await db.transaction((tx) => publicationIssues(tx, f.offer.id))).join(" ")).toMatch(/Aucun groupe/);
   });
 });
+
+describe("Règlement au club (paiement en ligne non activé)", () => {
+  it("réserve la place, puis l'encaissement manuel confirme ; option limitée à une formule", async () => {
+    const { reserveForOfflinePayment } = await import("@/lib/registration");
+    const f = await makeCampOffer({ capacity: 1 });
+    await db.update(schema.offerOptions).set({ variantIds: [f.day.id], eligibleForDay: true, dayPriceCents: 1100 });
+    await expect(createRegistration(childInput({ offerSlug: f.offer.slug, variantId: f.week.id, groupIds: [f.group.id] }, {}, { optionCodes: ["repas"] }), guest)).rejects.toThrow(/Option indisponible/);
+    const r = await createRegistration(childInput({ offerSlug: f.offer.slug, variantId: f.week.id, groupIds: [f.group.id] }), guest);
+    const res = await reserveForOfflinePayment(r.registrationId);
+    expect(res.full).toBe(false);
+    expect((await reg(r.registrationId)).status).toBe("PENDING_PAYMENT");
+    const other = await createRegistration(childInput({ offerSlug: f.offer.slug, variantId: f.week.id, groupIds: [f.group.id] }, { firstName: "Autre" }), guest);
+    expect((await reserveForOfflinePayment(other.registrationId)).full).toBe(true);
+    const [o] = await db.select().from(schema.orders).where(eq(schema.orders.registrationId, r.registrationId));
+    expect(o).toMatchObject({ provider: "manual", status: "open", totalCents: 16000 });
+    await applyPaymentSucceeded({ provider: "manual", providerRef: null, orderId: o.id, amountCents: 16000, method: "CHEQUE", proofNote: "Chèque 42" });
+    expect((await reg(r.registrationId))).toMatchObject({ status: "CONFIRMED", financialStatus: "PAID" });
+  });
+});
