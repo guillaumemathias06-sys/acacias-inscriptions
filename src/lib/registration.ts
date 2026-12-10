@@ -509,7 +509,7 @@ export async function sendPaymentLink(registrationId: string, actorId: string) {
  * Commande figée (provider « manual »), place réservée OFFLINE_PAYMENT_DAYS jours ;
  * l'encaissement manuel enregistré par le club confirme l'inscription.
  */
-export async function reserveForOfflinePayment(registrationId: string, actorId: string | null = null) {
+export async function reserveForOfflinePayment(registrationId: string, actorId: string | null = null, notify = true) {
   const until = new Date(Date.now() + config.offlinePaymentDays * 86400_000);
   return db.transaction(async (tx) => {
     const [reg] = await tx.select().from(schema.registrations).where(eq(schema.registrations.id, registrationId)).for("update");
@@ -543,14 +543,44 @@ export async function reserveForOfflinePayment(registrationId: string, actorId: 
         variant: { id: variant.id, label: variant.label, unit: variant.unit }, frozenAt: new Date().toISOString(), offline: true },
     }).where(eq(schema.registrations.id, reg.id));
     if (lic && quote.licence.feeCents !== lic.feeCents) await tx.update(schema.licenceRecords).set({ feeCents: quote.licence.feeCents }).where(eq(schema.licenceRecords.id, lic.id));
-    await queueEmail(tx, { to: contact.email, template: "offline_reserved", registrationId: reg.id, dedupeKey: `offline:${order.id}`,
+    if (notify) await queueEmail(tx, { to: contact.email, template: "offline_reserved", registrationId: reg.id, dedupeKey: `offline:${order.id}`,
       data: { participant: contact.participantName, offer: offer.title, reference: reg.reference, total: (quote.totalCents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" }),
         instructions: config.offlinePaymentInstructions, expires: formatInstant(hold), url: `${config.appUrl}/espace/inscriptions/${reg.id}` } });
-    if (config.clubContactEmail) {
+    if (notify && config.clubContactEmail) {
       await queueEmail(tx, { to: config.clubContactEmail, template: "staff_alert", dedupeKey: `offline-staff:${order.id}`,
         data: { title: `Nouvelle réservation à régler au club — ${reg.reference}`, body: `${contact.participantName} — ${offer.title} — ${variant.label}`, url: `${config.appUrl}/admin/inscriptions/${reg.id}` } });
     }
     if (actorId) await audit(tx, { actorId, action: "order.manual_prepare", entity: "registration", entityId: reg.id, after: { total: quote.totalCents } });
     return { full: false as const, orderId: order.id };
   });
+}
+
+/**
+ * Encaissement au comptoir, devant le client : prépare la commande si besoin (place réservée),
+ * enregistre le paiement (CB au terminal du club, espèces, chèque, virement) et confirme l'inscription.
+ */
+export async function collectAtDesk(opts: { registrationId: string; amountCents?: number | null; method: "CARD" | "CASH" | "CHEQUE" | "TRANSFER"; proofNote?: string | null; actorId: string; installmentId?: string | null }) {
+  const { applyPaymentSucceeded, recomputeFinancialStatus } = await import("./payments/ledger");
+  if ((opts.method === "CHEQUE" || opts.method === "TRANSFER") && !opts.proofNote?.trim()) throw new HttpError(422, "Indiquez le n° de chèque ou la référence du virement.");
+  const [reg] = await db.select().from(schema.registrations).where(eq(schema.registrations.id, opts.registrationId));
+  if (!reg) throw new HttpError(404, "Inscription introuvable.");
+  if (reg.status === "CANCELLED") throw new HttpError(409, "Inscription annulée.");
+  if (reg.status === "TO_PLACE") throw new HttpError(409, "Attribuez d'abord un groupe (placement).");
+  let [order] = await db.select().from(schema.orders)
+    .where(and(eq(schema.orders.registrationId, reg.id), inArray(schema.orders.status, ["open", "committed"]))).orderBy(sql`created_at desc`).limit(1);
+  if (!order) {
+    const r = await reserveForOfflinePayment(reg.id, opts.actorId, false); // client au comptoir : pas d'email de réservation
+    if (r.full) throw new HttpError(409, "Groupe complet : aucune place disponible.");
+    [order] = await db.select().from(schema.orders).where(eq(schema.orders.id, r.orderId));
+  }
+  const due = (await db.transaction((tx) => recomputeFinancialStatus(tx, reg.id))).due;
+  const amount = opts.amountCents ?? due;
+  if (!Number.isInteger(amount) || amount <= 0) throw new HttpError(422, due === 0 ? "Rien à encaisser : l'inscription est déjà réglée." : "Montant invalide.");
+  const label = { CARD: "CB terminal du club", CASH: "Espèces", CHEQUE: "Chèque", TRANSFER: "Virement" }[opts.method];
+  const res = await applyPaymentSucceeded({
+    provider: "manual", providerRef: null, orderId: order.id, installmentId: opts.installmentId ?? null, amountCents: amount, method: opts.method,
+    recordedById: opts.actorId, proofNote: [label, opts.proofNote?.trim()].filter(Boolean).join(" — "),
+  });
+  await audit(db, { actorId: opts.actorId, action: "payment.desk", entity: "registration", entityId: reg.id, after: { amount, method: opts.method } });
+  return res;
 }

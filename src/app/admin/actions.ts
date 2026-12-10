@@ -488,3 +488,15 @@ export async function paymentLinkAction(fd: FormData) {
   const { sendPaymentLink } = await import("@/lib/registration");
   await guard(regPath(id), () => sendPaymentLink(id, ctx.user.id), "Lien de paiement envoyé (visible dans l'historique des emails).");
 }
+
+
+/** Encaisser maintenant, devant le client. */
+export async function collectNowAction(fd: FormData) {
+  const ctx = await requireStaff(["ADMIN", "REGISTRAR"]);
+  const id = s(fd, "registrationId");
+  const { collectAtDesk } = await import("@/lib/registration");
+  await guard(regPath(id), async () => {
+    await collectAtDesk({ registrationId: id, amountCents: parseEurosToCents(s(fd, "amount")), method: s(fd, "method") as "CARD", proofNote: s(fd, "proofNote") || null,
+      actorId: ctx.user.id, installmentId: s(fd, "installmentId") || null });
+  }, "Paiement encaissé : inscription confirmée, reçu envoyé.");
+}

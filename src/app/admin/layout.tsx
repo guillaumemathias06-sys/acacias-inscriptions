@@ -10,6 +10,7 @@ const NAV: [string, string, string[]][] = [
   ["/admin/offres", "Offres", ["ADMIN", "REGISTRAR"]],
   ["/admin/groupes", "Groupes & présences", ["ADMIN", "REGISTRAR", "COACH"]],
   ["/admin/paiements", "Paiements", ["ADMIN", "FINANCE_READ"]],
+  ["/admin/campagnes", "Campagnes", ["ADMIN", "REGISTRAR"]],
   ["/admin/donnees", "Données", ["ADMIN", "REGISTRAR", "FINANCE_READ"]],
   ["/admin/saisons", "Saisons & licences", ["ADMIN"]],
   ["/admin/interets", "Demandes d'info", ["ADMIN", "REGISTRAR"]],

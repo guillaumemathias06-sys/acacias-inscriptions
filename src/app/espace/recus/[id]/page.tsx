@@ -30,7 +30,7 @@ export default async function Receipt({ params }: { params: Promise<{ id: string
         <tr><th scope="row">Participant</th><td>{part.firstName} {part.lastName}</td></tr>
         <tr><th scope="row">Commande</th><td>{o.number} (total {formatEuros(o.totalCents)})</td></tr>
         <tr><th scope="row">Montant reçu</th><td className="font-bold">{formatEuros(p.amountCents)}</td></tr>
-        <tr><th scope="row">Moyen</th><td>{p.method === "SIMULATION" ? "Simulation (aucun encaissement réel)" : p.method === "CARD" ? "Carte bancaire" : p.method === "CHEQUE" ? "Chèque" : p.method === "TRANSFER" ? "Virement" : p.method}</td></tr>
+        <tr><th scope="row">Moyen</th><td>{p.method === "SIMULATION" ? "Simulation (aucun encaissement réel)" : p.method === "CARD" ? (p.provider === "manual" ? "Carte bancaire (terminal du club)" : "Carte bancaire") : p.method === "CHEQUE" ? "Chèque" : p.method === "TRANSFER" ? "Virement" : p.method}</td></tr>
         {refunds.filter((r) => r.status === "succeeded").map((r) => <tr key={r.id}><th scope="row">Remboursement</th><td>− {formatEuros(r.amountCents)} (avoir {r.creditNoteNumber})</td></tr>)}
       </tbody></table>
       <p className="hint">Ce reçu atteste un encaissement. Il ne constitue pas une facture ; le régime fiscal applicable est à confirmer par le club.</p>

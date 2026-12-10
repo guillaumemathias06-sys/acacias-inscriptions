@@ -196,7 +196,7 @@ export function RegistrationForm({ offer, prefill, source, staffMode = false }: 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setServerError({ message: data.error ?? "L'inscription n'a pas pu être enregistrée. Réessayez.", code: data.code }); setSubmitting(false); setTimeout(() => summaryRef.current?.focus(), 0); return; }
       try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
-      if (staffMode) router.push(`/admin/inscriptions/${data.registrationIds[0]}`);
+      if (staffMode) router.push(`/admin/inscriptions/${data.registrationIds[0]}#encaisser`);
       else router.push(`/inscription/recapitulatif?ids=${(data.registrationIds as string[]).join(",")}`);
       router.refresh();
     } catch {

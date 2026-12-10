@@ -52,6 +52,29 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       { headers: headersFor(`acacias-groupe-${day}.csv`, "text/csv; charset=utf-8") });
   }
 
+  // Clients perdus à une date (actifs un an plus tôt, plus actifs) : liste de relance
+  if (kind === "clients-perdus") {
+    if (!["ADMIN", "REGISTRAR"].includes(ctx.user.staffRole)) return new NextResponse("Non autorisé", { status: 403 });
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("date") ?? "") ? u.searchParams.get("date")! : day;
+    const { clientsAt } = await import("@/lib/metrics");
+    const c = await clientsAt(date);
+    const ids = c.lostIds.length ? c.lostIds : ["00000000-0000-0000-0000-000000000000"];
+    const r = await db.execute<Record<string, unknown>>(sql`
+      select h.id, coalesce(g.first_name || ' ' || g.last_name, p.first_name || ' ' || p.last_name) as contact, coalesce(g.email, p.email) as email, coalesce(g.phone, p.phone) as phone,
+        (select string_agg(distinct p2.first_name, ', ') from participants p2 where p2.household_id = h.id) as participants,
+        (select string_agg(distinct o.title, ', ') from registrations r join offers o on o.id = r.offer_id where r.household_id = h.id and r.status = 'CONFIRMED') as offres,
+        (select max(r.confirmed_at) from registrations r where r.household_id = h.id and r.status = 'CONFIRMED') as derniere
+      from households h
+      left join lateral (select * from guardianships g where g.household_id = h.id and g.is_primary limit 1) g on true
+      left join lateral (select * from participants p where p.household_id = h.id and p.email is not null limit 1) p on true
+      where h.id::text in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})
+      order by derniere`);
+    const rows = r.rows.map((x) => [x.contact, x.email, x.phone, x.participants, x.offres, x.derniere]);
+    await audit(db, { actorId: ctx.user.id, action: "export.csv", entity: "clients-perdus", after: { date, rows: rows.length } });
+    return new NextResponse(toCsv(["Contact", "Email", "Téléphone", "Participants", "Offres suivies", "Dernière inscription"], rows),
+      { headers: headersFor(`acacias-clients-perdus-${date}.csv`, "text/csv; charset=utf-8") });
+  }
+
   if (!canExport(ctx.user.staffRole, kind)) return new NextResponse("Non autorisé", { status: 403 });
   const { headers, rows } = await runExport(kind);
   await audit(db, { actorId: ctx.user.id, action: "export.csv", entity: kind, after: { rows: rows.length } });

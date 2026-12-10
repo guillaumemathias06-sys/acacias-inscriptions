@@ -477,3 +477,75 @@ describe("Équipe", () => {
     expect((await getSessionByToken(token))?.mfaVerified).toBe(true);
   });
 });
+
+describe("Statistiques, comptoir et réinscriptions", () => {
+  it("classement des offres, clients actifs / perdus / nouveaux à la même date", async () => {
+    const { offerRanking, clientsAt, referencePeriod, shiftYear } = await import("@/lib/metrics");
+    expect(shiftYear("2028-02-29")).toBe("2027-02-28");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE" });
+    const g = await makeSchoolOffer({ licence: "NOT_APPLICABLE" });
+    const mk = async (slug: string, v: string, grp: string, name: string, email: string) => {
+      const inp = childInput({ offerSlug: slug, variantId: v, groupIds: [grp] }, { firstName: name });
+      inp.guardian!.email = email;
+      const r = await createRegistration(inp, guest); await pay(r.registrationId); return r;
+    };
+    const a = await mk(f.offer.slug, f.variant.id, f.group.id, "A", "a@example.invalid");
+    const b = await mk(f.offer.slug, f.variant.id, f.group.id, "B", "b@example.invalid");
+    const c = await mk(g.offer.slug, g.variant.id, g.group.id, "C", "c@example.invalid");
+    // B et C étaient déjà clients il y a un an ; C n'est plus revenu (sa seule inscription date d'il y a 13 mois)
+    const ago = (days: number) => new Date(Date.now() - days * 86400_000);
+    await db.update(schema.registrations).set({ confirmedAt: ago(380) }).where(eq(schema.registrations.id, c.registrationId));
+    const [oldB] = await db.select().from(schema.registrations).where(eq(schema.registrations.id, b.registrationId));
+    await db.insert(schema.registrations).values({ ...oldB, id: undefined as never, reference: "OLD-B", periodKey: "old", status: "CONFIRMED", confirmedAt: ago(370) });
+    const today = todayParis();
+    const cl = await clientsAt(today);
+    expect(cl).toMatchObject({ active: 2, activeRef: 2, newClients: 1, retained: 1, lost: 1, retentionRate: 50 });
+    expect(cl.lostIds).toEqual([c.householdId]);
+    void a;
+    const p = { from: addDays(today, -30), to: today };
+    const rank = await offerRanking(p, referencePeriod(p));
+    expect(rank[0]).toMatchObject({ offerId: f.offer.id, registrations: 2 });
+    expect(rank.find((r) => r.offerId === g.offer.id)?.registrations).toBe(0);
+  });
+
+  it("encaissement au comptoir : commande préparée, paiement enregistré, inscription confirmée", async () => {
+    const { collectAtDesk } = await import("@/lib/registration");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE", priceCents: 22000 });
+    const r = await createRegistration(childInput({ offerSlug: f.offer.slug, variantId: f.variant.id, groupIds: [f.group.id] }), guest);
+    const [staff] = await db.insert(schema.users).values({ email: "accueil@example.invalid", staffRole: "REGISTRAR" }).returning();
+    await expect(collectAtDesk({ registrationId: r.registrationId, method: "CHEQUE", actorId: staff.id })).rejects.toThrow(/chèque/);
+    await collectAtDesk({ registrationId: r.registrationId, method: "CARD", proofNote: "ticket 0042", actorId: staff.id });
+    expect(await reg(r.registrationId)).toMatchObject({ status: "CONFIRMED", financialStatus: "PAID" });
+    const [p] = await db.select().from(schema.payments);
+    expect(p).toMatchObject({ method: "CARD", provider: "manual", amountCents: 22000 });
+    expect(p.proofNote).toMatch(/CB terminal du club — ticket 0042/);
+    expect((await db.select().from(schema.emailMessages).where(eq(schema.emailMessages.template, "offline_reserved")))).toHaveLength(0);
+    await expect(collectAtDesk({ registrationId: r.registrationId, method: "CASH", actorId: staff.id })).rejects.toThrow(/déjà réglée/);
+  });
+
+  it("réinscription : public ciblé, consentement respecté, pas de double envoi", async () => {
+    const { reenrollmentAudience, sendReenrollment } = await import("@/lib/reenrollment");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE" });
+    const yes = childInput({ offerSlug: f.offer.slug, variantId: f.variant.id, groupIds: [f.group.id] }, { firstName: "Oui" });
+    yes.guardian!.email = "oui@example.invalid"; yes.consents.marketing = true;
+    const no = childInput({ offerSlug: f.offer.slug, variantId: f.variant.id, groupIds: [f.group.id] }, { firstName: "Non" });
+    no.guardian!.email = "non@example.invalid";
+    for (const i of [yes, no]) { const r = await createRegistration(i, guest); await pay(r.registrationId); }
+    const today = todayParis();
+    const aud = { from: addDays(today, -10), to: today, excludeSince: null, onlyMarketing: true, category: null };
+    expect((await reenrollmentAudience(aud)).map((x) => x.email)).toEqual(["oui@example.invalid"]);
+    expect(await reenrollmentAudience({ ...aud, onlyMarketing: false })).toHaveLength(2);
+    expect(await reenrollmentAudience({ ...aud, onlyMarketing: false, excludeSince: today })).toHaveLength(0); // déjà réinscrits depuis aujourd'hui
+    const [admin] = await db.insert(schema.users).values({ email: "adm@example.invalid", staffRole: "ADMIN" }).returning();
+    const s1 = await sendReenrollment({ audience: { ...aud, onlyMarketing: false }, campaignCode: "Reinscription 2027", campaignName: "Réinscriptions", subject: "Ouvert", message: "Bonjour {contact}, {prenoms}", actorId: admin.id });
+    const s2 = await sendReenrollment({ audience: { ...aud, onlyMarketing: false }, campaignCode: "Reinscription 2027", campaignName: "Réinscriptions", subject: "Ouvert", message: "Bonjour {contact}, {prenoms}", actorId: admin.id });
+    expect([s1.queued, s2.queued]).toEqual([2, 0]);
+    expect(s1.url).toContain("c=reinscription-2027");
+    const mails = await db.select().from(schema.emailMessages).where(eq(schema.emailMessages.template, "reenrollment"));
+    expect(mails[0].text).toMatch(/Bonjour Claire Martin, (Oui|Non)/);
+    // Une inscription arrivant par ce lien est rattachée à la campagne
+    const viaLink = childInput({ offerSlug: f.offer.slug, variantId: f.variant.id, groupIds: [f.group.id] }, { firstName: "Lien" }, { source: { campaign: "reinscription-2027" } });
+    const r = await createRegistration(viaLink, guest);
+    expect((await reg(r.registrationId)).source).toBe("CAMPAIGN");
+  });
+});

@@ -133,3 +133,69 @@ export async function reenrollment(seasonA: string, seasonB: string) {
     select (select count(*) from a)::int as base, (select count(*) from a where participant_id in (select participant_id from b))::int as returned`);
   return r.rows[0];
 }
+
+// ───────── Classement des offres et comparaison avec une période de référence ─────────
+export function shiftYear(d: string, years = -1) {
+  const [y, m, day] = d.split("-").map(Number);
+  const last = new Date(Date.UTC(y + years, m, 0)).getUTCDate(); // 29 février → 28
+  return `${y + years}-${String(m).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+export function referencePeriod(p: Period): Period {
+  return { from: shiftYear(p.from), to: shiftYear(p.to) };
+}
+
+DEFINITIONS.ranking = "Offres classées par nombre d'inscriptions confirmées sur la période (date de confirmation), avec le montant engagé et la même mesure sur la période de référence.";
+DEFINITIONS.activeClients = "Client = foyer. Actif à une date : au moins une inscription confirmée dans les 12 mois précédant cette date.";
+DEFINITIONS.lostClients = "Perdu : actif à la même date un an plus tôt, mais plus actif à la date choisie.";
+DEFINITIONS.newClients = "Nouveau : actif à la date choisie, mais pas un an plus tôt.";
+
+type RankRow = { offer_id: string; offer: string; rubrique: string; registrations: number; participants: number; amount: number };
+async function rankingRaw(p: Period) {
+  const r = await db.execute<RankRow>(sql`
+    select o.id as offer_id, o.title as offer,
+      coalesce(o.category, case when o.sport = 'PADEL' then 'padel' when o.kind = 'CAMP' then 'stages' else 'tennis' end) as rubrique,
+      count(r.id)::int as registrations, count(distinct r.participant_id)::int as participants, coalesce(sum(r.total_cents), 0)::int as amount
+    from registrations r join offers o on o.id = r.offer_id
+    where r.status = 'CONFIRMED' and (r.confirmed_at at time zone 'Europe/Paris')::date between ${p.from} and ${p.to}
+    group by o.id, o.title, o.category, o.sport, o.kind`);
+  return r.rows;
+}
+
+/** Hiérarchie des offres (plus vendues → moins vendues) avec comparaison à la période de référence. */
+export async function offerRanking(p: Period, ref: Period) {
+  const [cur, prev] = await Promise.all([rankingRaw(p), rankingRaw(ref)]);
+  const offers = await db.execute<{ id: string; title: string; status: string }>(sql`select id, title, status::text from offers where status = 'PUBLISHED' or id in (select offer_id from registrations)`);
+  const rows = offers.rows.map((o) => {
+    const c = cur.find((x) => x.offer_id === o.id);
+    const r = prev.find((x) => x.offer_id === o.id);
+    return {
+      offerId: o.id, offer: o.title, rubrique: c?.rubrique ?? r?.rubrique ?? "",
+      registrations: c?.registrations ?? 0, participants: c?.participants ?? 0, amount: c?.amount ?? 0,
+      refRegistrations: r?.registrations ?? 0, refAmount: r?.amount ?? 0,
+    };
+  });
+  return rows.sort((a, b) => b.registrations - a.registrations || b.amount - a.amount || a.offer.localeCompare(b.offer, "fr"));
+}
+
+async function activeHouseholds(date: string) {
+  const r = await db.execute<{ household_id: string }>(sql`
+    select distinct household_id from registrations
+    where status = 'CONFIRMED' and (confirmed_at at time zone 'Europe/Paris')::date > (${date}::date - interval '12 months')::date
+      and (confirmed_at at time zone 'Europe/Paris')::date <= ${date}::date`);
+  return new Set(r.rows.map((x) => x.household_id));
+}
+
+/** Clients actifs, nouveaux, fidélisés et perdus à une date, comparés à la même date un an plus tôt. */
+export async function clientsAt(date: string) {
+  const ref = shiftYear(date);
+  const [now, before] = await Promise.all([activeHouseholds(date), activeHouseholds(ref)]);
+  const retained = [...now].filter((h) => before.has(h));
+  const lost = [...before].filter((h) => !now.has(h));
+  return {
+    date, refDate: ref,
+    active: now.size, activeRef: before.size,
+    newClients: now.size - retained.length, retained: retained.length, lost: lost.length,
+    retentionRate: before.size ? Math.round((retained.length / before.size) * 100) : null,
+    lostIds: lost,
+  };
+}

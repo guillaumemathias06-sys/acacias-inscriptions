@@ -25,10 +25,12 @@ function layout(title: string, paragraphs: string[], cta?: { label: string; url:
 export type EmailTemplate =
   | "login_link" | "request_received" | "placement_proposed" | "registration_confirmed" | "schedule"
   | "receipt" | "installment_reminder" | "payment_failed" | "spot_available" | "cancellation"
-  | "interest_ack" | "staff_alert" | "offline_reserved" | "welcome" | "password_reset";
+  | "interest_ack" | "staff_alert" | "offline_reserved" | "welcome" | "password_reset" | "reenrollment";
 
 export function renderEmail(template: EmailTemplate, d: Record<string, string>) {
   switch (template) {
+    case "reenrollment":
+      return { subject: d.subject, ...layout(d.subject, [d.message, "Connectez-vous avec votre email et votre mot de passe : vos coordonnées et vos enfants sont déjà enregistrés.", "Vous ne souhaitez plus recevoir ces messages ? Répondez simplement à cet email."], { label: "Je me réinscris", url: d.url }) };
     case "welcome":
       return { subject: "Votre compte Les Acacias est créé", ...layout("Bienvenue aux Acacias", ["Votre compte est créé avec cette adresse email et le mot de passe choisi lors de l'inscription.", "Il vous permet de suivre vos inscriptions et d'inscrire d'autres membres de la famille sans ressaisir vos coordonnées."], { label: "Accéder à mon espace", url: d.url }) };
     case "password_reset":

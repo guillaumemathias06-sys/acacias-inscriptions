@@ -11,7 +11,7 @@ import { formatEuros } from "@/lib/money";
 import { recomputeFinancialStatus } from "@/lib/payments/ledger";
 import {
   billLicenceAction, cancelRegistrationAction, changeGroupAction, confirmWithoutPayment, decideCancellationRequest, licenceAction,
-  manualPaymentAction, paymentLinkAction, placementAction, prepareManualOrder, refundAction, releaseHoldAction, resolveExceptionAction,
+  collectNowAction, paymentLinkAction, placementAction, refundAction, releaseHoldAction, resolveExceptionAction,
 } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -109,8 +109,7 @@ export default async function AdminRegistration({ params, searchParams }: { para
           ))}
           {canEdit && ["DRAFT", "PENDING_PAYMENT"].includes(reg.status) && comps.every(({ c }) => c.groupId) && (
             <div className="flex flex-wrap gap-2 border-t border-club-ice pt-3">
-              <form action={paymentLinkAction}>{hid}<button className="btn-secondary btn-sm">Envoyer un lien de paiement</button></form>
-              <form action={prepareManualOrder}>{hid}<button className="btn-secondary btn-sm">Préparer un règlement au club</button></form>
+              <form action={paymentLinkAction}>{hid}<button className="btn-secondary btn-sm">Envoyer un lien à la famille</button></form>
               {reg.status === "PENDING_PAYMENT" && <form action={releaseHoldAction}>{hid}<button className="btn-secondary btn-sm">Libérer la réservation</button></form>}
             </div>
           )}
@@ -165,15 +164,15 @@ export default async function AdminRegistration({ params, searchParams }: { para
                 </td></tr>
             );
           })}</tbody></table>
-        {isAdmin && orders.some((o) => o.status === "committed" || o.status === "open") && (
-          <form action={manualPaymentAction} className="grid sm:grid-cols-6 gap-2 items-end border-t border-club-ice pt-3">{hid}
-            <p className="sm:col-span-6 font-semibold">Enregistrer un encaissement manuel (non présenté comme un paiement carte)</p>
-            <div><label className="label" htmlFor="mp-m">Moyen</label><select id="mp-m" name="method" className="input"><option value="CHEQUE">Chèque</option><option value="TRANSFER">Virement</option><option value="CASH">Espèces</option></select></div>
-            <div><label className="label" htmlFor="mp-a">Montant (€)</label><input id="mp-a" name="amount" required className="input" /></div>
-            <div><label className="label" htmlFor="mp-d">Date</label><input id="mp-d" name="receivedAt" type="date" className="input" /></div>
-            <div><label className="label" htmlFor="mp-p">Justificatif</label><input id="mp-p" name="proofNote" required className="input" placeholder="N° chèque, réf. virement" /></div>
-            <div><label className="label" htmlFor="mp-i">Échéance</label><select id="mp-i" name="installmentId" className="input"><option value="">—</option>{insts.filter((i) => i.status !== "PAID").map((i) => <option key={i.id} value={i.id}>n° {i.seq} ({formatEuros(i.amountCents)})</option>)}</select></div>
-            <button className="btn-primary btn-sm">Enregistrer</button>
+        {canEdit && !["CANCELLED", "TO_PLACE", "WAITLIST"].includes(reg.status) && fin.due > 0 && (
+          <form id="encaisser" action={collectNowAction} className="grid sm:grid-cols-5 gap-2 items-end rounded-2xl border-2 border-club-blue p-4">{hid}
+            <p className="sm:col-span-5 font-heading text-xl font-bold">Encaisser maintenant <span className="text-base font-body font-normal text-club-muted">— reste dû {formatEuros(fin.due)}</span></p>
+            <div><label className="label" htmlFor="mp-m">Moyen</label><select id="mp-m" name="method" className="input"><option value="CARD">CB (terminal du club)</option><option value="CASH">Espèces</option><option value="CHEQUE">Chèque</option><option value="TRANSFER">Virement</option></select></div>
+            <div><label className="label" htmlFor="mp-a">Montant (€)</label><input id="mp-a" name="amount" defaultValue={(fin.due / 100).toFixed(2).replace(".", ",")} className="input" inputMode="decimal" /></div>
+            <div><label className="label" htmlFor="mp-p">Référence</label><input id="mp-p" name="proofNote" className="input" placeholder="N° chèque, ticket CB…" /></div>
+            {insts.some((i) => i.status !== "PAID") ? <div><label className="label" htmlFor="mp-i">Échéance</label><select id="mp-i" name="installmentId" className="input"><option value="">—</option>{insts.filter((i) => i.status !== "PAID").map((i) => <option key={i.id} value={i.id}>n° {i.seq} ({formatEuros(i.amountCents)})</option>)}</select></div> : <span />}
+            <button className="btn-primary">Encaisser</button>
+            <p className="sm:col-span-5 hint">Confirme l&apos;inscription et envoie le reçu à la famille. Chèque et virement : référence obligatoire.</p>
           </form>
         )}
       </section>
