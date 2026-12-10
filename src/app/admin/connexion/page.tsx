@@ -15,7 +15,7 @@ async function login(formData: FormData) {
   await logout();
   const { token } = await createSession(user.id, { staff: true });
   await setSessionCookie(token, true);
-  redirect("/admin/mfa");
+  redirect(user.staffRole === "COACH" ? "/admin/groupes" : "/admin");
 }
 
 export default async function AdminLogin({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
@@ -29,8 +29,7 @@ export default async function AdminLogin({ searchParams }: { searchParams: Promi
         <div><label htmlFor="email" className="label">Email</label><input id="email" name="email" type="email" required className="input" autoComplete="email" /></div>
         <div><label htmlFor="password" className="label">Mot de passe</label><input id="password" name="password" type="password" required className="input" autoComplete="current-password" /></div>
         <button className="btn-primary w-full">Se connecter</button>
-        <p className="text-sm text-center"><Link className="underline" href="/compte/mot-de-passe-oublie?suite=/admin/mfa">Première connexion ou mot de passe oublié</Link></p>
-        <p className="hint">Puis code de votre application d&apos;authentification (double vérification de l&apos;équipe).</p>
+        <p className="text-sm text-center"><Link className="underline" href="/compte/mot-de-passe-oublie?suite=/admin">Première connexion ou mot de passe oublié</Link></p>
       </form>
     </div>
   );

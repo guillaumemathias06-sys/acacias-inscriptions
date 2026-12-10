@@ -14,17 +14,16 @@ export default async function Team({ searchParams }: { searchParams: Promise<Rec
   const staff = await db.select().from(schema.users).where(isNotNull(schema.users.staffRole));
   return (
     <>
-      <PageTitle sub="Connexion par lien email + code TOTP obligatoire. Les entraîneurs ne voient que leurs groupes, sans paiements.">Équipe</PageTitle>
+      <PageTitle sub="Connexion par email et mot de passe (première connexion : « mot de passe oublié »). Les entraîneurs ne voient que leurs groupes, sans paiements.">Équipe</PageTitle>
       <Flash sp={await searchParams} />
       <div className="card overflow-x-auto mb-6"><table className="table">
-        <thead><tr><th>Email</th><th>Rôle</th><th>Double authentification</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Email</th><th>Rôle</th><th>Mot de passe</th><th>Actions</th></tr></thead>
         <tbody>{staff.map((u) => (
           <tr key={u.id}><td>{u.email}{u.id === ctx.user.id ? " (vous)" : ""}</td>
             <td><form action={staffAction} className="flex gap-2"><input type="hidden" name="op" value="role" /><input type="hidden" name="userId" value={u.id} />
               <select name="role" defaultValue={u.staffRole ?? ""} aria-label={`Rôle de ${u.email}`} className="input !min-h-[36px]">{ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><button className="btn-secondary btn-sm">OK</button></form></td>
-            <td>{u.totpEnabledAt ? "Activée" : "À configurer à la 1re connexion"}</td>
+            <td>{u.passwordHash ? "Défini" : "À créer via « mot de passe oublié »"}</td>
             <td className="flex flex-wrap gap-2">{u.id !== ctx.user.id && (<>
-              <form action={staffAction}><input type="hidden" name="op" value="reset-mfa" /><input type="hidden" name="userId" value={u.id} /><button className="btn-secondary btn-sm">Réinitialiser TOTP</button></form>
               <form action={staffAction}><input type="hidden" name="op" value="disable" /><input type="hidden" name="userId" value={u.id} /><button className="btn-danger btn-sm">Retirer l&apos;accès</button></form></>)}</td>
           </tr>
         ))}</tbody>

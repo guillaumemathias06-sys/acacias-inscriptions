@@ -20,7 +20,7 @@ async function login(formData: FormData) {
   const staff = !!user.staffRole;
   const { token } = await createSession(user.id, { staff });
   await setSessionCookie(token, staff);
-  redirect(staff && safe.startsWith("/admin") ? "/admin/mfa" : safe);
+  redirect(safe);
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {

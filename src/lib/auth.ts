@@ -45,7 +45,7 @@ export function hasRole(ctx: SessionContext | null, roles: StaffRole[]) {
 export async function requireStaff(roles: StaffRole[] = ["ADMIN", "REGISTRAR", "COACH", "FINANCE_READ"]) {
   const ctx = await getSession();
   if (!ctx || !ctx.user.staffRole || ctx.scopeHouseholdId) redirect("/admin/connexion");
-  if (!ctx.mfaVerified) redirect("/admin/mfa");
+  if (!ctx.mfaVerified) redirect("/admin/connexion");
   if (!hasRole(ctx, roles)) redirect("/admin?interdit=1");
   return ctx;
 }

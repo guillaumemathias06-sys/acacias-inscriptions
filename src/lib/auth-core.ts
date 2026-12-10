@@ -144,6 +144,8 @@ export async function createSession(userId: string, opts: { scopeHouseholdId?: s
       userId,
       csrfToken: randomToken(18),
       scopeHouseholdId: opts.scopeHouseholdId ?? null,
+      // Équipe : connexion par mot de passe seul (double vérification désactivée à la demande du club)
+      mfaVerifiedAt: opts.staff ? new Date() : null,
       expiresAt: new Date(Date.now() + hours * 3600_000),
     })
     .returning();

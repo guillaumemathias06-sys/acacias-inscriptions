@@ -1,7 +1,7 @@
 # Guide administrateur
 
 ## Connexion
-`/admin/connexion` → lien reçu par email (30 min, usage unique) → code de l'application d'authentification. À la première connexion, scanner le QR code affiché. Perte du téléphone : un autre administrateur clique « Réinitialiser TOTP » dans **Équipe**.
+`/admin/connexion` avec email et mot de passe. Première connexion ou oubli : « Première connexion ou mot de passe oublié » (lien valable 1 heure). Un administrateur ajoute les membres de l'équipe dans **Équipe** ; chacun crée ensuite son mot de passe par ce lien.
 
 Rôles : **Administrateur** (tout) · **Gestion des inscriptions** (offres, placements, licences, annulations, sans remboursement ni encaissement) · **Entraîneur** (uniquement ses groupes : listes, contacts d'urgence, présences) · **Lecture financière** (tableau de bord, paiements, exports, sans modification).
 

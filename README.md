@@ -42,7 +42,7 @@ Données de démonstration (facultatif, jamais en production) : `npm run db:demo
 - Capacité : une place = un participant × une séance datée. Verrou `FOR UPDATE` sur les séances : la dernière place n'est attribuée qu'une fois ; semaine et journée partagent le même stock.
 - Confirmation uniquement par webhook signé (ou simulation / saisie manuelle justifiée) ; webhooks idempotents (événement unique + `payment_intent` unique) ; paiement tardif sans place → exception club, jamais de surinscription.
 - Familles cloisonnées : chaque lecture passe par le foyer ; connaître un email ne donne aucun accès ; lien magique à usage unique (confirmation par bouton) ; session « invitée » limitée au foyer créé.
-- Admin : rôles (administrateur, gestion, entraîneur, lecture financière), lien email + TOTP obligatoire, contrôles serveur sur chaque page et action, journal d'audit.
+- Admin : rôles (administrateur, gestion, entraîneur, lecture financière), lien email, contrôles serveur sur chaque page et action, journal d'audit.
 
 ## Tests
 

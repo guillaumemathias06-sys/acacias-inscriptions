@@ -468,3 +468,12 @@ describe("Comptes et inscriptions familiales", () => {
     expect(JSON.stringify(await runExport("familles"))).not.toMatch(/scrypt/);
   });
 });
+
+describe("Équipe", () => {
+  it("connexion équipe par mot de passe seul (pas de code à 6 chiffres)", async () => {
+    const [u] = await db.insert(schema.users).values({ email: "coach@example.invalid", staffRole: "COACH", passwordHash: hashPassword("Coach2026x") }).returning();
+    expect((await authenticate("coach@example.invalid", "Coach2026x"))?.id).toBe(u.id);
+    const { token } = await createSession(u.id, { staff: true });
+    expect((await getSessionByToken(token))?.mfaVerified).toBe(true);
+  });
+});

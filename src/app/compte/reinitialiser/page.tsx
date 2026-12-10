@@ -21,7 +21,7 @@ async function save(formData: FormData) {
   const staff = !!res.user.staffRole;
   const { token } = await createSession(res.user.id, { staff });
   await setSessionCookie(token, staff);
-  redirect(staff ? "/admin/mfa" : res.redirect ?? "/espace");
+  redirect(staff ? (res.user.staffRole === "COACH" ? "/admin/groupes" : "/admin") : res.redirect ?? "/espace");
 }
 
 export default async function Reset({ searchParams }: { searchParams: Promise<{ jeton?: string; erreur?: string }> }) {
