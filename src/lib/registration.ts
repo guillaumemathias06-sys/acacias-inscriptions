@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
-import { findOrCreateUser, normalizeEmail } from "./auth-core";
+import { createAccount, findOrCreateUser, normalizeEmail } from "./auth-core";
 import { installmentsAllowed } from "./catalog";
 import { releaseSeats, reserveSeats } from "./capacity";
 import { formatDate, todayParis, formatInstant } from "./dates";
@@ -63,8 +63,8 @@ export type RegistrationInput = z.infer<typeof registrationInput>;
 
 type Actor = { householdIds: string[]; staffUserId?: string | null; ip?: string | null };
 
-export async function createRegistration(input: RegistrationInput, actor: Actor) {
-  return db.transaction(async (tx) => {
+export async function createRegistration(input: RegistrationInput, actor: Actor, outerTx?: Tx) {
+  const run = async (tx: Tx) => {
     const [offer] = await tx.select().from(schema.offers).where(eq(schema.offers.slug, input.offerSlug));
     if (!offer) throw new HttpError(404, "Offre introuvable.");
     const isStaff = !!actor.staffUserId;
@@ -215,6 +215,79 @@ export async function createRegistration(input: RegistrationInput, actor: Actor)
     }
     if (isStaff) await audit(tx, { actorId: actor.staffUserId, action: "registration.create_manual", entity: "registration", entityId: reg.id, ip: actor.ip });
     return { registrationId: reg.id, reference, householdId, createdHousehold, contactEmail, next: direct ? ("checkout" as const) : ("placement" as const) };
+  };
+  return outerTx ? outerTx.transaction(run) : db.transaction(run);
+}
+
+// ───────── Inscription familiale : un ou plusieurs participants, compte créé à la première inscription ─────────
+const participantEntry = z.object({
+  variantId: z.string().uuid(),
+  groupIds: z.array(z.string().uuid()).default([]),
+  selectedDates: z.array(civilDate).max(30).default([]),
+  availability: optional(1000),
+  existingParticipantId: z.string().uuid().optional(),
+  participant: registrationInput.shape.participant,
+  declaredLevel: registrationInput.shape.declaredLevel,
+  playtomicLevel: optional(60),
+  licence: registrationInput.shape.licence,
+  optionCodes: z.array(z.string().max(40)).max(10).default([]),
+});
+export const familyRegistrationInput = z.object({
+  offerSlug: z.string(),
+  account: z.object({ password: z.string().max(200) }).optional(),
+  guardian: registrationInput.shape.guardian,
+  participants: z.array(participantEntry).min(1, "Ajoutez au moins un participant.").max(8, "8 participants maximum par envoi."),
+  consents: registrationInput.shape.consents,
+  source: registrationInput.shape.source,
+});
+export type FamilyRegistrationInput = z.infer<typeof familyRegistrationInput>;
+
+/**
+ * Crée toutes les inscriptions d'un envoi dans une seule transaction (tout ou rien).
+ * Sans session : crée le compte (email du responsable ou de l'adulte + mot de passe) et le foyer.
+ */
+export async function createFamilyRegistrations(input: FamilyRegistrationInput, actor: { householdIds: string[]; userId?: string | null; staffUserId?: string | null; ip?: string | null }) {
+  return db.transaction(async (tx) => {
+    let householdIds = actor.householdIds;
+    let createdUserId: string | null = null;
+    const first = input.participants[0];
+    const contactEmail = input.guardian?.email ?? first.participant.email;
+    if (householdIds.length === 0 && !actor.staffUserId && actor.userId) {
+      // Compte déjà connecté mais sans foyer (compte créé seul) : foyer rattaché à ce compte
+      const [h] = await tx.insert(schema.households).values({ label: input.guardian ? `Famille ${input.guardian.lastName}` : first.participant.lastName }).returning();
+      await tx.insert(schema.householdMemberships).values({ householdId: h.id, userId: actor.userId, verifiedAt: new Date() });
+      householdIds = [h.id];
+    }
+    if (householdIds.length === 0 && !actor.staffUserId) {
+      if (!input.account?.password) throw new HttpError(422, "Choisissez un mot de passe pour créer votre compte.", "PASSWORD_REQUIRED");
+      if (!contactEmail) throw new HttpError(422, "Email du responsable requis.");
+      const names = input.guardian ?? { firstName: first.participant.firstName, lastName: first.participant.lastName, phone: first.participant.phone };
+      const user = await createAccount(tx, contactEmail, input.account.password, { firstName: names.firstName, lastName: names.lastName, phone: names.phone ?? undefined });
+      const [h] = await tx.insert(schema.households).values({ label: input.guardian ? `Famille ${input.guardian.lastName}` : first.participant.lastName }).returning();
+      // Foyer créé par le titulaire du compte lui-même : rattachement valide d'emblée
+      await tx.insert(schema.householdMemberships).values({ householdId: h.id, userId: user.id, verifiedAt: new Date() });
+      householdIds = [h.id];
+      createdUserId = user.id;
+    }
+    const results = [];
+    for (const [i, p] of input.participants.entries()) {
+      const single = registrationInput.parse({
+        offerSlug: input.offerSlug, variantId: p.variantId, groupIds: p.groupIds, selectedDates: p.selectedDates, availability: p.availability,
+        existingParticipantId: p.existingParticipantId, participant: p.participant, guardian: input.guardian, declaredLevel: p.declaredLevel,
+        playtomicLevel: p.playtomicLevel, licence: p.licence, optionCodes: p.optionCodes, consents: input.consents, source: input.source,
+      });
+      try {
+        const r = await createRegistration(single, { ...actor, householdIds }, tx);
+        householdIds = [r.householdId];
+        results.push(r);
+      } catch (e) {
+        if (e instanceof HttpError && input.participants.length > 1) {
+          throw new HttpError(e.status, `${p.participant.firstName || `Participant ${i + 1}`} : ${e.message}`, e.code);
+        }
+        throw e;
+      }
+    }
+    return { registrations: results, householdId: householdIds[0], createdUserId, next: results[0].next };
   });
 }
 

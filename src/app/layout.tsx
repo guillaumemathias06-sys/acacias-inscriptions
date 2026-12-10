@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { Logo } from "@/components/Logo";
 import { config } from "@/lib/env";
+import { getSession } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: { default: "Inscriptions — Tennis Club Les Acacias", template: "%s — Les Acacias" },
@@ -11,7 +12,9 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#2A5BE6" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const ctx = await getSession();
+  const signedIn = !!ctx && !ctx.scopeHouseholdId;
   const testMode = config.paymentProvider === "simulation" || (config.paymentProvider === "stripe" && config.stripeSecretKey.startsWith("sk_test"));
   return (
     <html lang="fr">
@@ -26,8 +29,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="mx-auto max-w-6xl px-4 h-[72px] flex items-center justify-between gap-3">
             <Link href="/" aria-label="Accueil des inscriptions Les Acacias"><Logo size={48} withText /></Link>
             <nav aria-label="Navigation principale" className="flex items-center gap-1 sm:gap-2">
-              <Link href="/" className="btn btn-sm hover:bg-club-ice text-club-ink">Offres</Link>
-              <Link href="/espace" className="btn-secondary btn-sm whitespace-nowrap">Mon espace</Link>
+              <Link href="/offres" className="btn btn-sm hover:bg-club-ice text-club-ink">Offres</Link>
+              {signedIn
+                ? <Link href="/espace" className="btn-secondary btn-sm whitespace-nowrap">Mon espace</Link>
+                : <Link href="/compte/connexion" className="btn-secondary btn-sm whitespace-nowrap">Se connecter</Link>}
             </nav>
           </div>
         </header>

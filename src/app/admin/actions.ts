@@ -58,6 +58,7 @@ export async function updateOffer(fd: FormData) {
     const kind = s(fd, "kind") as "SCHOOL" | "CAMP" | "KIDS_CLUB" | "OTHER";
     const values = {
       title: s(fd, "title"), sport: s(fd, "sport") as never, audience: s(fd, "audience") as never, kind,
+      category: ["tennis", "stages", "padel"].includes(s(fd, "category")) ? s(fd, "category") : null,
       seasonId: s(fd, "seasonId") || null, summary: s(fd, "summary") || null, description: s(fd, "description") || null, includes: s(fd, "includes") || null,
       levels: s(fd, "levels").split(",").map((x) => x.trim()).filter(Boolean),
       minAge: n(fd, "minAge"), maxAge: n(fd, "maxAge"), minBirthYear: n(fd, "minBirthYear"), maxBirthYear: n(fd, "maxBirthYear"), ageReferenceDate: d(fd, "ageReferenceDate"),

@@ -1,51 +1,52 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice } from "@/components/ui";
-import { clientIp, createLoginToken, normalizeEmail } from "@/lib/auth";
-import { db } from "@/db";
-import { queueEmail } from "@/lib/email";
-import { config } from "@/lib/env";
+import { authenticate, clientIp, createSession, normalizeEmail, setSessionCookie, logout } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
-import { runDueJobs } from "@/lib/jobs";
-import { registerTasks } from "@/lib/tasks";
 
 export const metadata = { title: "Connexion" };
 
-async function sendLink(formData: FormData) {
+async function login(formData: FormData) {
   "use server";
   const email = normalizeEmail(String(formData.get("email") ?? ""));
+  const password = String(formData.get("password") ?? "");
   const suite = String(formData.get("suite") ?? "/espace");
-  if (!/^\S+@\S+\.\S+$/.test(email)) redirect("/compte/connexion?erreur=email");
+  const safe = suite.startsWith("/") && !suite.startsWith("//") ? suite : "/espace";
   const ip = await clientIp();
-  if ((await rateLimit(`login:${ip}`, 10, 900)) && (await rateLimit(`login:${email}`, 5, 900))) {
-    const token = await createLoginToken(email, suite);
-    await queueEmail(db, { to: email, template: "login_link", dedupeKey: `login:${token.slice(0, 16)}`, data: { url: `${config.appUrl}/compte/verifier?jeton=${token}` } });
-    registerTasks();
-    await runDueJobs(5);
-  }
-  // Même réponse que l'adresse soit connue ou non (pas d'énumération des comptes)
-  redirect("/compte/connexion?envoye=1");
+  if (!(await rateLimit(`pwd:${ip}`, 20, 900)) || !(await rateLimit(`pwd:${email}`, 8, 900))) redirect(`/compte/connexion?erreur=limite&suite=${encodeURIComponent(safe)}`);
+  const user = await authenticate(email, password);
+  if (!user) redirect(`/compte/connexion?erreur=identifiants&suite=${encodeURIComponent(safe)}`);
+  await logout();
+  const staff = !!user.staffRole;
+  const { token } = await createSession(user.id, { staff });
+  await setSessionCookie(token, staff);
+  redirect(staff && safe.startsWith("/admin") ? "/admin/mfa" : safe);
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
+  const suite = sp.suite && sp.suite.startsWith("/") ? sp.suite : "/espace";
   return (
     <div className="max-w-md mx-auto space-y-5">
-      <h1 className="font-heading text-3xl font-bold">Accéder à mon espace</h1>
-      {sp.envoye ? (
-        <Notice tone="success" title="Vérifiez votre boîte de réception">
-          Si cette adresse est associée à un dossier, un lien de connexion valable 30 minutes vient d&apos;être envoyé. Pensez à vérifier les indésirables.
-          {!config.isProd && config.emailProvider === "outbox" && <span className="block mt-2 hint">Mode test : l&apos;email n&apos;est pas envoyé, il est visible dans la console du serveur et dans Administration › Emails.</span>}
-        </Notice>
-      ) : (
-        <form action={sendLink} className="card space-y-4">
-          {sp.erreur && <p role="alert" className="error-text">✕ Adresse email invalide.</p>}
-          {sp.expire && <Notice tone="warning" title="Lien expiré ou déjà utilisé">Demandez un nouveau lien ci-dessous.</Notice>}
-          <p className="hint">Pas de mot de passe : recevez un lien de connexion sécurisé à l&apos;adresse utilisée lors de l&apos;inscription.</p>
-          <input type="hidden" name="suite" value={sp.suite && sp.suite.startsWith("/") ? sp.suite : "/espace"} />
-          <div><label htmlFor="email" className="label">Adresse email</label><input id="email" name="email" type="email" required autoComplete="email" className="input" /></div>
-          <button className="btn-primary w-full">Recevoir mon lien</button>
-        </form>
-      )}
+      <h1 className="font-heading text-3xl font-bold">Se connecter</h1>
+      {sp.erreur === "identifiants" && <Notice tone="error" title="Email ou mot de passe incorrect." />}
+      {sp.erreur === "limite" && <Notice tone="error" title="Trop de tentatives. Réessayez dans 15 minutes." />}
+      {sp.ok === "mdp" && <Notice tone="success" title="Mot de passe enregistré. Vous pouvez vous connecter." />}
+      <form action={login} className="card space-y-4">
+        <input type="hidden" name="suite" value={suite} />
+        <div><label htmlFor="email" className="label">Adresse email</label><input id="email" name="email" type="email" required autoComplete="email" className="input" /></div>
+        <div><label htmlFor="password" className="label">Mot de passe</label><input id="password" name="password" type="password" required autoComplete="current-password" className="input" /></div>
+        <button className="btn-primary w-full">Se connecter</button>
+        <p className="text-sm text-center"><Link href="/compte/mot-de-passe-oublie" className="underline">Mot de passe oublié ?</Link></p>
+      </form>
+      <div className="card text-center space-y-2">
+        <p className="font-semibold">Pas encore de compte ?</p>
+        <p className="hint">Votre compte se crée automatiquement lors de votre première inscription. Vous pouvez aussi le créer maintenant.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Link href="/" className="btn-primary btn-sm">Voir les offres</Link>
+          <Link href="/compte/inscription" className="btn-secondary btn-sm">Créer un compte</Link>
+        </div>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { createRegistration, startCheckout, joinWaitlist, cancelRegistration, as
 import { completeSimulatedCheckout } from "@/lib/payments/simulate";
 import { applyPaymentSucceeded, chargeDueInstallments, createRefund, recomputeFinancialStatus } from "@/lib/payments/ledger";
 import { changePrice, deleteDraftOffer, setOfferStatus } from "@/lib/admin-offers";
-import { createSession, getSessionByToken, consumeLoginToken, createLoginToken } from "@/lib/auth-core";
+import { createSession, getSessionByToken, consumeResetToken, createLoginToken, authenticate, hashPassword, verifyPassword } from "@/lib/auth-core";
 import { registrationForViewer, paymentForViewer } from "@/lib/access";
 import { expireHolds } from "@/lib/capacity";
 import { headline, receivables, byCategory } from "@/lib/metrics";
@@ -247,9 +247,10 @@ describe("Parcours critiques (brief §10)", () => {
     const full = await createSession(ub.id);
     expect(await registrationForViewer(await getSessionByToken(full.token), b.registrationId)).toBeNull();
     const login = await createLoginToken("autre.famille@example.invalid");
-    await consumeLoginToken(login);
-    expect(await registrationForViewer(await getSessionByToken(full.token), b.registrationId)).not.toBeNull();
-    expect(await consumeLoginToken(login)).toBeNull(); // lien à usage unique
+    await consumeResetToken(login, "NouveauMdp2026");
+    const after = await createSession(ub.id); // le changement de mot de passe ferme les anciennes sessions
+    expect(await registrationForViewer(await getSessionByToken(after.token), b.registrationId)).not.toBeNull();
+    expect(await consumeResetToken(login, "NouveauMdp2026")).toBeNull(); // lien à usage unique
     expect(await registrationForViewer(await getSessionByToken(full.token), "not-a-uuid")).toBeNull();
   });
 
@@ -390,5 +391,80 @@ describe("Règlement au club (paiement en ligne non activé)", () => {
     expect(o).toMatchObject({ provider: "manual", status: "open", totalCents: 16000 });
     await applyPaymentSucceeded({ provider: "manual", providerRef: null, orderId: o.id, amountCents: 16000, method: "CHEQUE", proofNote: "Chèque 42" });
     expect((await reg(r.registrationId))).toMatchObject({ status: "CONFIRMED", financialStatus: "PAID" });
+  });
+});
+
+
+describe("Comptes et inscriptions familiales", () => {
+  const family = (slug: string, variantId: string, groupId: string, kids: { firstName: string; birthDate: string }[], password?: string) => ({
+    offerSlug: slug, account: password ? { password } : undefined,
+    guardian: { firstName: "Claire", lastName: "Martin", relationship: "Mère", email: "claire@example.invalid", phone: "0612345678", address: { street: "1 rue A", postalCode: "06610", city: "La Gaude", country: "France" } },
+    participants: kids.map((k) => ({ variantId, groupIds: [groupId], selectedDates: [], participant: { firstName: k.firstName, lastName: "Martin", birthDate: k.birthDate, sameAddressAsGuardian: true, emergencyContactName: "Marc", emergencyContactPhone: "0698765432" },
+      declaredLevel: "Débutant", licence: { declaration: "NO_LICENCE" as const, wanted: false }, optionCodes: [] })),
+    consents: { terms: true as const, privacyNotice: true as const, guardianAttestation: true, marketing: false, imageRights: false }, source: {},
+  });
+
+  it("mot de passe : hachage et vérification", () => {
+    const h = hashPassword("Tennis2026");
+    expect(h.startsWith("scrypt$")).toBe(true);
+    expect(verifyPassword("Tennis2026", h)).toBe(true);
+    expect(verifyPassword("tennis2026", h)).toBe(false);
+    expect(verifyPassword("x", null)).toBe(false);
+  });
+
+  it("première inscription : 2 enfants en un envoi, compte créé, puis email déjà pris refusé", async () => {
+    const { createFamilyRegistrations, familyRegistrationInput } = await import("@/lib/registration");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE" });
+    const input = familyRegistrationInput.parse(family(f.offer.slug, f.variant.id, f.group.id, [{ firstName: "Léa", birthDate: "2016-05-10" }, { firstName: "Tom", birthDate: "2018-09-01" }], "Acacias2026"));
+    const r = await createFamilyRegistrations(input, { householdIds: [] });
+    expect(r.registrations).toHaveLength(2);
+    expect(r.createdUserId).toBeTruthy();
+    const ps = await db.select().from(schema.participants);
+    expect(ps.map((p) => p.firstName).sort()).toEqual(["Léa", "Tom"]);
+    expect(new Set(ps.map((p) => p.householdId)).size).toBe(1);
+    const user = await authenticate("Claire@Example.invalid", "Acacias2026");
+    expect(user?.id).toBe(r.createdUserId);
+    expect(await authenticate("claire@example.invalid", "mauvais1")).toBeNull();
+    // Le compte voit ses deux dossiers
+    const { token } = await createSession(user!.id);
+    for (const reg of r.registrations) expect(await registrationForViewer(await getSessionByToken(token), reg.registrationId)).not.toBeNull();
+    // Même email sans connexion : refusé, rien n'est créé
+    const again = familyRegistrationInput.parse(family(f.offer.slug, f.variant.id, f.group.id, [{ firstName: "Zoé", birthDate: "2017-01-01" }], "AutreMdp99"));
+    await expect(createFamilyRegistrations(again, { householdIds: [] })).rejects.toMatchObject({ code: "ACCOUNT_EXISTS" });
+    expect(await db.select().from(schema.registrations)).toHaveLength(2);
+    // Connecté : 3e enfant ajouté au même foyer sans mot de passe
+    const third = familyRegistrationInput.parse(family(f.offer.slug, f.variant.id, f.group.id, [{ firstName: "Zoé", birthDate: "2017-01-01" }]));
+    const r3 = await createFamilyRegistrations(third, { householdIds: [r.householdId], userId: user!.id });
+    expect(r3.householdId).toBe(r.householdId);
+  });
+
+  it("envoi groupé : tout ou rien si un enfant est inéligible ; mot de passe faible refusé", async () => {
+    const { createFamilyRegistrations, familyRegistrationInput } = await import("@/lib/registration");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE", minAge: 6, maxAge: 12 });
+    const bad = familyRegistrationInput.parse(family(f.offer.slug, f.variant.id, f.group.id, [{ firstName: "Léa", birthDate: "2016-05-10" }, { firstName: "Bébé", birthDate: "2024-01-01" }], "Acacias2026"));
+    await expect(createFamilyRegistrations(bad, { householdIds: [] })).rejects.toThrow(/Bébé/);
+    expect(await db.select().from(schema.registrations)).toHaveLength(0);
+    expect(await db.select().from(schema.users)).toHaveLength(0);
+    const weak = familyRegistrationInput.parse(family(f.offer.slug, f.variant.id, f.group.id, [{ firstName: "Léa", birthDate: "2016-05-10" }], "court"));
+    await expect(createFamilyRegistrations(weak, { householdIds: [] })).rejects.toMatchObject({ code: "WEAK_PASSWORD" });
+  });
+
+  it("rubriques et exports", async () => {
+    const { offerCategory } = await import("@/lib/catalog");
+    expect(offerCategory({ category: null, kind: "CAMP", sport: "MULTI" })).toBe("stages");
+    expect(offerCategory({ category: null, kind: "CAMP", sport: "PADEL" })).toBe("padel");
+    expect(offerCategory({ category: null, kind: "SCHOOL", sport: "DUO" })).toBe("tennis");
+    expect(offerCategory({ category: "stages", kind: "SCHOOL", sport: "TENNIS" })).toBe("stages");
+    const f = await makeSchoolOffer({ licence: "NOT_APPLICABLE" });
+    const r = await createRegistration(childInput({ offerSlug: f.offer.slug, variantId: f.variant.id, groupIds: [f.group.id] }), guest);
+    await pay(r.registrationId);
+    const { DATASETS, runExport } = await import("@/lib/exports");
+    for (const k of Object.keys(DATASETS)) {
+      const out = await runExport(k);
+      expect(out.headers.length).toBeGreaterThan(0);
+      if (["inscriptions", "paiements", "participants", "familles"].includes(k)) expect(out.rows.length).toBeGreaterThan(0);
+      for (const row of out.rows) expect(row.length).toBe(out.headers.length);
+    }
+    expect(JSON.stringify(await runExport("familles"))).not.toMatch(/scrypt/);
   });
 });

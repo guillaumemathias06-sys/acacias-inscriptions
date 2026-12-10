@@ -55,6 +55,8 @@ export const users = pgTable("users", {
   lastName: text("last_name"),
   phone: text("phone"),
   staffRole: staffRole("staff_role"),
+  passwordHash: text("password_hash"), // scrypt (sel + paramètres inclus)
+  passwordSetAt: ts("password_set_at"),
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabledAt: ts("totp_enabled_at"),
   disabledAt: ts("disabled_at"),
@@ -66,6 +68,7 @@ export const loginTokens = pgTable("login_tokens", {
   id: id(),
   email: text("email").notNull(),
   tokenHash: text("token_hash").notNull().unique(),
+  purpose: text("purpose").notNull().default("login"), // login | reset
   redirect: text("redirect"),
   expiresAt: ts("expires_at").notNull(),
   usedAt: ts("used_at"),
@@ -169,6 +172,8 @@ export const offers = pgTable("offers", {
   sport: sport("sport").notNull(),
   audience: audience("audience").notNull(),
   kind: offerKind("kind").notNull(),
+  // Rubrique du catalogue : tennis | stages | padel (null = déduite du type et du sport)
+  category: text("category"),
   status: offerStatus("status").notNull().default("DRAFT"),
   inInitialScope: boolean("in_initial_scope").notNull().default(true),
   seasonId: uuid("season_id").references(() => seasons.id),

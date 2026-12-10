@@ -6,7 +6,7 @@ import { Notice, Dl } from "@/components/ui";
 import { RegistrationForm, type FormOffer, type Prefill } from "@/components/RegistrationForm";
 import { InterestForm } from "@/components/InterestForm";
 import { accessibleHouseholdIds, getSession } from "@/lib/auth";
-import { AUDIENCE_LABEL, KIND_LABEL, SPORT_LABEL, UNIT_LABEL, installmentsAllowed } from "@/lib/catalog";
+import { AUDIENCE_LABEL, CATEGORIES, KIND_LABEL, SPORT_LABEL, UNIT_LABEL, installmentsAllowed, offerCategory } from "@/lib/catalog";
 import { formatDate } from "@/lib/dates";
 import { formatEuros, splitInstallments } from "@/lib/money";
 import { alternativesFor, getOfferView } from "@/lib/offer-view";
@@ -38,7 +38,7 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
             {alts.map((a) => <li key={a.id}><Link href={`/offres/${a.slug}`} className="card block hover:ring-2 ring-club-sky font-semibold">{a.title} →</Link></li>)}
           </ul>
         )}
-        <Link href="/" className="btn-secondary mt-6">Voir tout le catalogue</Link>
+        <Link href="/offres" className="btn-secondary mt-6">Voir tout le catalogue</Link>
       </div>
     );
   }
@@ -46,12 +46,14 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
   // Pré-remplissage : uniquement depuis un foyer auquel la session a accès
   const ctx = await getSession();
   const hh = await accessibleHouseholdIds(ctx);
-  let prefill: Prefill | null = null;
+  let prefill: Prefill | null = ctx && !ctx.scopeHouseholdId ? { loggedIn: true, accountEmail: ctx.user.email, participants: [], guardian: null } : null;
   if (hh.length) {
     const ps = await db.select().from(schema.participants).where(inArray(schema.participants.householdId, hh));
     const gs = ps.length ? await db.select().from(schema.guardianships).where(and(inArray(schema.guardianships.participantId, ps.map((p) => p.id)), eq(schema.guardianships.isPrimary, true))) : [];
     const g = gs[0];
     prefill = {
+      loggedIn: !!ctx && !ctx.scopeHouseholdId,
+      accountEmail: ctx?.user.email,
       participants: ps.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, email: p.email ?? "", phone: p.phone ?? "",
         address: { street: p.street ?? "", street2: p.street2 ?? "", postalCode: p.postalCode ?? "", city: p.city ?? "", country: p.country ?? "France" },
         emergencyContactName: p.emergencyContactName ?? "", emergencyContactPhone: p.emergencyContactPhone ?? "" })),
@@ -65,7 +67,7 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
         .map((r) => ({ label: r.label, minAge: r.minAge, maxAge: r.maxAge, amountCents: r.amountCents }))
     : [];
   const formOffer: FormOffer = {
-    slug: offer.slug, title: offer.title, kind: offer.kind, placementMode: offer.placementMode, licenceRequirement: offer.licenceRequirement, licenceSport: offer.licenceSport,
+    slug: offer.slug, title: offer.title, kind: offer.kind, audience: offer.audience, placementMode: offer.placementMode, licenceRequirement: offer.licenceRequirement, licenceSport: offer.licenceSport,
     levels: offer.levels.length ? offer.levels : ["Débutant", "Initiation", "Intermédiaire", "Confirmé", "Compétition", "Je ne sais pas"],
     ageReferenceDate: offer.ageReferenceDate ?? season?.ageReferenceDate ?? null,
     variants: variants.map((v) => ({ id: v.id, label: v.label, format: v.format, unit: v.unit, priceCents: v.price?.amountCents ?? null, note: v.displayPriceNote,
@@ -81,10 +83,12 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
       <section aria-labelledby="offer-title" className="space-y-5">
+        <Link href={`/offres?cat=${offerCategory(offer)}`} className="hint underline">← {CATEGORIES[offerCategory(offer)].label}</Link>
         <div className="flex flex-wrap gap-2">
+          <span className="chip" style={{ background: CATEGORIES[offerCategory(offer)].soft, color: CATEGORIES[offerCategory(offer)].color }}>{CATEGORIES[offerCategory(offer)].label}</span>
           <span className="chip">{SPORT_LABEL[offer.sport]}</span><span className="chip">{KIND_LABEL[offer.kind]}</span><span className="chip">{AUDIENCE_LABEL[offer.audience]}</span>
         </div>
-        <h1 id="offer-title" className="font-heading text-4xl font-bold">{offer.title}</h1>
+        <h1 id="offer-title" className="font-heading text-4xl font-bold" style={{ color: CATEGORIES[offerCategory(offer)].color }}>{offer.title}</h1>
         {offer.summary && <p className="text-lg text-club-muted">{offer.summary}</p>}
         <a href={state === "interest" ? "#interet" : "#inscription"} className="btn-primary lg:hidden">{state === "interest" ? "Être informé" : "S'inscrire"}</a>
         {offer.description && <p className="whitespace-pre-line">{offer.description}</p>}

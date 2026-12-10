@@ -25,10 +25,14 @@ function layout(title: string, paragraphs: string[], cta?: { label: string; url:
 export type EmailTemplate =
   | "login_link" | "request_received" | "placement_proposed" | "registration_confirmed" | "schedule"
   | "receipt" | "installment_reminder" | "payment_failed" | "spot_available" | "cancellation"
-  | "interest_ack" | "staff_alert" | "offline_reserved";
+  | "interest_ack" | "staff_alert" | "offline_reserved" | "welcome" | "password_reset";
 
 export function renderEmail(template: EmailTemplate, d: Record<string, string>) {
   switch (template) {
+    case "welcome":
+      return { subject: "Votre compte Les Acacias est créé", ...layout("Bienvenue aux Acacias", ["Votre compte est créé avec cette adresse email et le mot de passe choisi lors de l'inscription.", "Il vous permet de suivre vos inscriptions et d'inscrire d'autres membres de la famille sans ressaisir vos coordonnées."], { label: "Accéder à mon espace", url: d.url }) };
+    case "password_reset":
+      return { subject: "Choisir un nouveau mot de passe — Les Acacias", ...layout("Nouveau mot de passe", ["Vous avez demandé à définir un nouveau mot de passe. Ce lien est valable 1 heure et ne sert qu'une fois.", "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable."], { label: "Choisir mon mot de passe", url: d.url }) };
     case "login_link":
       return { subject: "Votre lien de connexion — Les Acacias", ...layout("Connexion à votre espace", ["Voici votre lien de connexion. Il est valable 30 minutes et ne peut servir qu'une fois.", "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message."], { label: "Me connecter", url: d.url }) };
     case "request_received":

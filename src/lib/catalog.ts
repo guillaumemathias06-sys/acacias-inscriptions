@@ -108,3 +108,20 @@ export async function publicOffers(filters: { sport?: string; audience?: string;
   if (filters.kind) conds.push(eq(schema.offers.kind, filters.kind as never));
   return db.select().from(schema.offers).where(and(...conds)).orderBy(asc(schema.offers.kind), asc(schema.offers.title));
 }
+
+// ───────── Rubriques du catalogue ─────────
+export type CategoryKey = "tennis" | "stages" | "padel";
+export const CATEGORIES: Record<CategoryKey, { label: string; short: string; description: string; color: string; soft: string; border: string }> = {
+  tennis: { label: "École de tennis", short: "Tennis", description: "Baby tennis, Galaxie, Club Junior, compétition et formules Duo.", color: "#1C3FB0", soft: "#E6EEFF", border: "#BFD6FF" },
+  stages: { label: "Stages vacances", short: "Stages", description: "Demi-journée, journée multi-activités et stages compétition pendant les vacances.", color: "#B3410E", soft: "#FFF1E8", border: "#F6C3A4" },
+  padel: { label: "Padel", short: "Padel", description: "École de padel jeunes, cours collectifs adultes et stages padel.", color: "#0B6B4A", soft: "#E7F6EF", border: "#A6DCC4" },
+};
+export const CATEGORY_ORDER: CategoryKey[] = ["tennis", "stages", "padel"];
+
+/** Rubrique d'une offre : valeur choisie en administration, sinon déduite (stage → Stages, padel → Padel, sinon Tennis). */
+export function offerCategory(o: Pick<Offer, "category" | "kind" | "sport">): CategoryKey {
+  if (o.category === "tennis" || o.category === "stages" || o.category === "padel") return o.category;
+  if (o.sport === "PADEL") return "padel";
+  if (o.kind === "CAMP") return "stages";
+  return "tennis";
+}

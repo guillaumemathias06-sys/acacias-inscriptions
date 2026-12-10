@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { AUDIENCE_LABEL, KIND_LABEL, SPORT_LABEL, UNIT_LABEL } from "@/lib/catalog";
+import { AUDIENCE_LABEL, CATEGORIES, KIND_LABEL, SPORT_LABEL, UNIT_LABEL, offerCategory } from "@/lib/catalog";
 import { formatEuros } from "@/lib/money";
 
 type Props = {
-  offer: { slug: string; title: string; sport: string; kind: string; audience: string; summary: string | null; placementMode: string; allowInstallments: boolean };
+  offer: { slug: string; title: string; sport: string; kind: string; audience: string; summary: string | null; placementMode: string; allowInstallments: boolean; category: string | null };
   minPrice: { cents: number | null; unit: string; note: string | null } | null;
   formats: string[];
   remaining: number | null; // null = inconnu / sur demande
@@ -11,9 +11,11 @@ type Props = {
 
 export function OfferCard({ offer, minPrice, formats, remaining }: Props) {
   const camp = offer.kind === "CAMP";
+  const cat = CATEGORIES[offerCategory(offer as never)];
   return (
-    <article className="card flex flex-col gap-3">
+    <article className="card flex flex-col gap-3 border-t-[6px]" style={{ borderTopColor: cat.color }}>
       <div className="flex flex-wrap gap-2">
+        <span className="chip" style={{ background: cat.soft, color: cat.color }}>{cat.short}</span>
         <span className="chip">{SPORT_LABEL[offer.sport]}</span>
         <span className="chip">{KIND_LABEL[offer.kind]}</span>
         <span className="chip">{AUDIENCE_LABEL[offer.audience]}</span>
@@ -41,7 +43,7 @@ export function OfferCard({ offer, minPrice, formats, remaining }: Props) {
             </p>
           )}
           {offer.placementMode === "REQUEST" && <p className="text-sm text-club-muted">Groupe attribué par le club</p>}
-          <Link href={`/offres/${offer.slug}`} className="btn-primary btn-sm mt-2" aria-label={`Voir l'offre ${offer.title}`}>Voir l&apos;offre</Link>
+          <Link href={`/offres/${offer.slug}`} className="btn btn-sm mt-2 text-white hover:opacity-90" style={{ background: cat.color }} aria-label={`Voir l'offre ${offer.title}`}>S&apos;inscrire</Link>
         </div>
       </div>
     </article>

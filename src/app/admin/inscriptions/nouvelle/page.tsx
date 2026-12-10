@@ -21,7 +21,7 @@ export default async function StaffRegistration({ searchParams }: { searchParams
   const { offer, season, variants, groups, options } = view;
   const rates = offer.seasonId && offer.licenceSport ? await db.select().from(schema.licenceRates).where(eq(schema.licenceRates.seasonId, offer.seasonId)) : [];
   const formOffer: FormOffer = {
-    slug: offer.slug, title: offer.title, kind: offer.kind, placementMode: offer.placementMode === "INTEREST" ? "REQUEST" : offer.placementMode, licenceRequirement: offer.licenceRequirement, licenceSport: offer.licenceSport,
+    slug: offer.slug, title: offer.title, kind: offer.kind, audience: offer.audience, placementMode: offer.placementMode === "INTEREST" ? "REQUEST" : offer.placementMode, licenceRequirement: offer.licenceRequirement, licenceSport: offer.licenceSport,
     levels: offer.levels, ageReferenceDate: offer.ageReferenceDate ?? season?.ageReferenceDate ?? null,
     variants: variants.map((v) => ({ id: v.id, label: v.label, format: v.format, unit: v.unit, priceCents: v.price?.amountCents ?? null, note: v.displayPriceNote, components: v.components.length ? v.components : [{ sport: "TENNIS", label: v.label }] })),
     groups: groups.map((g) => ({ id: g.id, name: g.name, sport: g.sport, level: g.level, schedule: g.schedule, location: g.location, periodLabel: g.periodLabel, remaining: g.remaining, variantIds: g.variantIds, firstDate: g.firstDate, lastDate: g.lastDate, sessionCount: g.sessionCount, days: g.days })),

@@ -48,7 +48,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div><label htmlFor="du" className="label">Du</label><input id="du" name="du" type="date" defaultValue={period.from} className="input" /></div>
         <div><label htmlFor="au" className="label">Au</label><input id="au" name="au" type="date" defaultValue={period.to} className="input" /></div>
         <button className="btn-primary">Appliquer</button>
-        <a href={`/api/admin/export/registrations`} className="btn-secondary ml-auto">Export inscriptions (CSV)</a>
+        <a href="/admin/donnees" className="btn-secondary ml-auto">Récupérer les données</a>
       </form>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">
